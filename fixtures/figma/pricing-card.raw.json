@@ -1,0 +1,64 @@
+{
+  "id": "10:1",
+  "name": "PricingCard",
+  "type": "FRAME",
+  "visible": true,
+  "opacity": 1,
+  "absoluteBoundingBox": { "x": 120, "y": 80, "width": 320, "height": 220 },
+  "layoutMode": "VERTICAL",
+  "itemSpacing": 16,
+  "paddingTop": 24,
+  "paddingRight": 24,
+  "paddingBottom": 24,
+  "paddingLeft": 24,
+  "css": {
+    "background": "#FFFFFF",
+    "border-radius": "12px",
+    "border": "1px solid #CBD5E1"
+  },
+  "children": [
+    {
+      "id": "10:2",
+      "name": "HiddenHelper",
+      "type": "RECTANGLE",
+      "visible": false,
+      "opacity": 1,
+      "absoluteBoundingBox": { "x": 120, "y": 80, "width": 320, "height": 20 }
+    },
+    {
+      "id": "10:3",
+      "name": "RedundantWrapper",
+      "type": "GROUP",
+      "visible": true,
+      "opacity": 1,
+      "absoluteBoundingBox": { "x": 144, "y": 104, "width": 272, "height": 28 },
+      "children": [
+        {
+          "id": "10:4",
+          "name": "PlanTitle",
+          "type": "TEXT",
+          "visible": true,
+          "opacity": 1,
+          "characters": "Pro Plan",
+          "absoluteBoundingBox": { "x": 144, "y": 104, "width": 272, "height": 28 },
+          "css": {
+            "color": "#0F172A",
+            "font-family": "Inter",
+            "font-size": "20px",
+            "font-weight": "600",
+            "line-height": "28px"
+          }
+        }
+      ]
+    },
+    {
+      "id": "10:5",
+      "name": "CheckIcon",
+      "type": "VECTOR",
+      "visible": true,
+      "opacity": 1,
+      "absoluteBoundingBox": { "x": 144, "y": 148, "width": 16, "height": 16 },
+      "assetHash": "a1b2c3d4"
+    }
+  ]
+}

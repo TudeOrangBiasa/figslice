@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import {
+  attachAssets,
+  collectAssetNodes,
+  isRawNode,
+  pruneTree,
+  type RawNode
+} from "../src/index.js";
+import pricingRaw from "../../../fixtures/figma/pricing-card.raw.json" with { type: "json" };
+
+function loadFixture(): RawNode {
+  const raw: unknown = pricingRaw;
+  if (!isRawNode(raw)) throw new Error("pricing-card.raw.json failed the RawNode guard");
+  return raw;
+}
+
+function leaf(
+  id: string,
+  name: string,
+  type: string,
+  overrides: Partial<RawNode> = {}
+): RawNode {
+  return {
+    id,
+    name,
+    type,
+    visible: true,
+    opacity: 1,
+    absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 20 },
+    css: {
+      color: "#0F172A",
+      "font-family": "Inter",
+      "font-size": "20px",
+      "font-weight": "600",
+      "line-height": "28px",
+      "letter-spacing": "0px"
+    },
+    ...overrides
+  };
+}
+
+describe("pricing-card golden fixture", () => {
+  it("strips HiddenHelper, flattens the wrapper, normalizes the title box", () => {
+    const pruned = pruneTree(loadFixture());
+    expect(pruned.box).toEqual({ x: 0, y: 0, width: 320, height: 220 });
+    expect(pruned.layout).toEqual({ mode: "VERTICAL", gap: 16, padding: [24, 24, 24, 24] });
+    const names = (pruned.children ?? []).map((c) => c.name);
+    expect(names).not.toContain("HiddenHelper");
+    expect(names).not.toContain("RedundantWrapper");
+    const title = (pruned.children ?? []).find((c) => c.name === "PlanTitle");
+    expect(title?.role).toBe("text");
+    expect(title?.box).toEqual({ x: 24, y: 24, width: 272, height: 28 });
+    expect(title?.text).toBe("Pro Plan");
+  });
+
+  it("collects the icon for export and links the asset path back", () => {
+    const pruned = pruneTree(loadFixture());
+    const assets = collectAssetNodes(pruned);
+    expect(assets).toEqual([{ id: "10:5", name: "CheckIcon", ext: "svg" }]);
+    attachAssets(pruned, new Map([["10:5", "assets/check-icon-a1b2c3d4.svg"]]));
+    const icon = (pruned.children ?? []).find((c) => c.name === "CheckIcon");
+    expect(icon?.assetPath).toBe("assets/check-icon-a1b2c3d4.svg");
+  });
+});
+
+describe("occlusion", () => {
+  it("drops a node fully covered by an opaque later sibling", () => {
+    const root: RawNode = {
+      id: "1:1",
+      name: "Root",
+      type: "FRAME",
+      absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
+      children: [
+        leaf("1:2", "Covered", "RECTANGLE", {
+          absoluteBoundingBox: { x: 10, y: 10, width: 20, height: 20 }
+        }),
+        {
+          ...leaf("1:3", "Cover", "RECTANGLE", {
+            absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 }
+          }),
+          fills: [{ color: { r: 0, g: 0, b: 0, a: 1 } }]
+        }
+      ]
+    };
+    const names = (pruneTree(root).children ?? []).map((c) => c.name);
+    expect(names).toEqual(["Cover"]);
+  });
+
+  it("keeps a node covered only by a transparent fill", () => {
+    const root: RawNode = {
+      id: "1:1",
+      name: "Root",
+      type: "FRAME",
+      absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
+      children: [
+        leaf("1:2", "Below", "RECTANGLE", {
+          absoluteBoundingBox: { x: 10, y: 10, width: 20, height: 20 }
+        }),
+        {
+          ...leaf("1:3", "Glass", "RECTANGLE", {
+            absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 }
+          }),
+          fills: [{ color: { r: 0, g: 0, b: 0, a: 0 } }]
+        }
+      ]
+    };
+    const names = (pruneTree(root).children ?? []).map((c) => c.name);
+    expect(names).toEqual(["Below", "Glass"]);
+  });
+});
+
+describe("byte reduction", () => {
+  it("shrinks a noisy 200-node tree by at least half", () => {
+    const children: RawNode[] = [];
+    for (let i = 0; i < 200; i++) {
+      const id = `9:${i}`;
+      if (i % 4 === 0) {
+        children.push({ ...leaf(id, `Hidden${i}`, "RECTANGLE"), visible: false });
+      } else if (i % 4 === 1) {
+        children.push({ ...leaf(id, `Ghost${i}`, "RECTANGLE"), opacity: 0 });
+      } else if (i % 4 === 2) {
+        children.push({
+          id,
+          name: `Wrapper${i}`,
+          type: "GROUP",
+          visible: true,
+          opacity: 1,
+          absoluteBoundingBox: { x: 0, y: i, width: 100, height: 20 },
+          children: [leaf(`${id}:1`, `Leaf${i}`, "TEXT")]
+        });
+      } else {
+        children.push(leaf(id, `Leaf${i}`, "TEXT"));
+      }
+    }
+    const raw: RawNode = {
+      id: "9:0",
+      name: "Noisy",
+      type: "FRAME",
+      absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 4000 },
+      children
+    };
+    const before = JSON.stringify(raw).length;
+    const after = JSON.stringify(pruneTree(raw)).length;
+    expect(1 - after / before).toBeGreaterThanOrEqual(0.5);
+  });
+});
