@@ -1,0 +1,148 @@
+import { z } from "zod";
+
+export const rpcMethodSchema = z.enum([
+  "ping",
+  "getSelectionMeta",
+  "preflightAudit",
+  "preflightFix",
+  "extractSelection",
+  "exportNodeAsset"
+]);
+export type RpcMethod = z.infer<typeof rpcMethodSchema>;
+
+const reqIdSchema = z.string().uuid();
+const scaleSchema = z.union([z.literal(1), z.literal(2)]);
+
+const pingParamsSchema = z.object({});
+const getSelectionMetaParamsSchema = z.object({});
+const preflightAuditParamsSchema = z.object({});
+const preflightFixParamsSchema = z.object({
+  nodeIds: z.array(z.string().min(1)).optional()
+});
+export const extractSelectionParamsSchema = z.object({
+  scale: scaleSchema.default(1),
+  includeAssets: z.boolean().default(true),
+  maxNodes: z.number().int().positive().default(1500)
+});
+const exportNodeAssetParamsSchema = z.object({
+  nodeId: z.string().min(1),
+  format: z.enum(["SVG", "PNG"]),
+  scale: scaleSchema.optional()
+});
+
+function requestVariant<M extends RpcMethod, P extends z.ZodTypeAny>(method: M, params: P) {
+  return z.object({ reqId: reqIdSchema, method: z.literal(method), params });
+}
+
+export const rpcRequestSchema = z.discriminatedUnion("method", [
+  requestVariant("ping", pingParamsSchema),
+  requestVariant("getSelectionMeta", getSelectionMetaParamsSchema),
+  requestVariant("preflightAudit", preflightAuditParamsSchema),
+  requestVariant("preflightFix", preflightFixParamsSchema),
+  requestVariant("extractSelection", extractSelectionParamsSchema),
+  requestVariant("exportNodeAsset", exportNodeAssetParamsSchema)
+]);
+export type RpcRequest = z.infer<typeof rpcRequestSchema>;
+
+export const errorCodeSchema = z.enum([
+  "UNAUTHORIZED",
+  "FORBIDDEN_HOST",
+  "PLUGIN_DISCONNECTED",
+  "EMPTY_SELECTION",
+  "MULTI_SELECTION_UNSUPPORTED",
+  "NODE_TOO_LARGE",
+  "RPC_TIMEOUT",
+  "INVALID_PARAMS",
+  "SELECTOR_NOT_FOUND",
+  "FONT_LOAD_TIMEOUT"
+]);
+export type ErrorCode = z.infer<typeof errorCodeSchema>;
+
+const rpcErrorSchema = z.object({
+  code: errorCodeSchema,
+  message: z.string().min(1),
+  details: z.record(z.string(), z.unknown()).optional()
+});
+export type RpcError = z.infer<typeof rpcErrorSchema>;
+
+export const rpcResponseSchema = z.discriminatedUnion("ok", [
+  z.object({ reqId: reqIdSchema, ok: z.literal(true), result: z.unknown() }),
+  z.object({ reqId: reqIdSchema, ok: z.literal(false), error: rpcErrorSchema })
+]);
+export type RpcResponse = z.infer<typeof rpcResponseSchema>;
+
+export const selectionMetaSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  type: z.string().min(1),
+  width: z.number(),
+  height: z.number(),
+  childCount: z.number().int().nonnegative()
+});
+export type SelectionMeta = z.infer<typeof selectionMetaSchema>;
+
+export const preflightIssueRuleSchema = z.enum(["NO_AUTO_LAYOUT", "GENERIC_NAME", "OVERLAPPING_SIBLINGS"]);
+export type PreflightIssueRule = z.infer<typeof preflightIssueRuleSchema>;
+
+export const preflightAuditResultSchema = z.object({
+  clean: z.boolean(),
+  issues: z.array(
+    z.object({
+      nodeId: z.string().min(1),
+      nodeName: z.string(),
+      rule: preflightIssueRuleSchema,
+      suggestion: z.string().min(1)
+    })
+  )
+});
+export type PreflightAuditResult = z.infer<typeof preflightAuditResultSchema>;
+
+export const preflightFixResultSchema = z.object({
+  fixedCount: z.number().int().nonnegative(),
+  skippedIds: z.array(z.string())
+});
+export type PreflightFixResult = z.infer<typeof preflightFixResultSchema>;
+
+export const pingResultSchema = z.object({
+  figmaFileName: z.string(),
+  pageName: z.string(),
+  selectionCount: z.number().int().nonnegative(),
+  pluginVersion: z.string().min(1)
+});
+export type PingResult = z.infer<typeof pingResultSchema>;
+
+export const extractSelectionResultSchema = z.object({
+  frameName: z.string().min(1),
+  viewport: z.object({ width: z.number().positive(), height: z.number().positive() }),
+  scale: scaleSchema,
+  rawTree: z.unknown(),
+  refPngBase64: z.string().min(1),
+  assets: z.array(
+    z.object({
+      assetKey: z.string().min(1),
+      mime: z.string().min(1),
+      base64: z.string().min(1),
+      sha256: z.string().min(1)
+    })
+  ),
+  pendingAssetIds: z.array(z.string()).optional()
+});
+export type ExtractSelectionResult = z.infer<typeof extractSelectionResultSchema>;
+
+export const exportNodeAssetResultSchema = z.object({
+  assetKey: z.string().min(1),
+  mime: z.string().min(1),
+  base64: z.string().min(1),
+  sha256: z.string().min(1)
+});
+export type ExportNodeAssetResult = z.infer<typeof exportNodeAssetResultSchema>;
+
+export const heartbeatSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("ping"), ts: z.number() }),
+  z.object({ type: z.literal("pong"), ts: z.number(), busy: z.boolean() })
+]);
+export type Heartbeat = z.infer<typeof heartbeatSchema>;
+
+/** Frames the plugin sends: RPC responses plus keep-alive heartbeats. */
+export const pluginMessageSchema = z.union([rpcResponseSchema, heartbeatSchema]);
+export type PluginMessage = z.infer<typeof pluginMessageSchema>;

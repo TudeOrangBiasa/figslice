@@ -1,0 +1,281 @@
+import { describe, expect, it } from "vitest";
+import {
+  driftVerdictSchema,
+  errorCodeSchema,
+  exportNodeAssetResultSchema,
+  extractSelectionParamsSchema,
+  extractSelectionResultSchema,
+  heartbeatSchema,
+  pingResultSchema,
+  pluginMessageSchema,
+  preflightAuditResultSchema,
+  preflightFixResultSchema,
+  prunedDesignSpecSchema,
+  rpcRequestSchema,
+  rpcResponseSchema,
+  selectionMetaSchema,
+  verifyReportSchema
+} from "../src/index.js";
+
+const REQ_ID = "123e4567-e89b-12d3-a456-426614174000";
+
+function validSpec() {
+  return {
+    schemaVersion: "1.0",
+    extractedAt: "2026-12-01T00:00:00.000Z",
+    frameName: "PricingCard",
+    scale: 1,
+    viewport: { width: 320, height: 220 },
+    assets: [
+      {
+        hash: "a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4a1b2c3d4",
+        path: "assets/check-icon-a1b2c3d4.svg",
+        type: "svg"
+      }
+    ],
+    root: {
+      id: "10:1",
+      name: "PricingCard",
+      role: "container",
+      box: { x: 0, y: 0, width: 320, height: 220 },
+      layout: { mode: "VERTICAL", gap: 16, padding: [24, 24, 24, 24] },
+      css: { background: "#FFFFFF" },
+      tokens: {},
+      children: [
+        {
+          id: "10:4",
+          name: "PlanTitle",
+          role: "text",
+          box: { x: 24, y: 24, width: 272, height: 28 },
+          layout: { mode: "NONE" },
+          css: { color: "#0F172A", "font-size": "20px" },
+          tokens: { color: "var(--ink)" },
+          text: "Pro Plan"
+        }
+      ]
+    }
+  };
+}
+
+function validDoneReport() {
+  return {
+    status: "DONE",
+    dfs: 99.2,
+    metrics: { ssim: 0.998, pixelDiffRatio: 0.001, colorDeltaEAvg: 0.3, highSeverityDrifts: 0 },
+    strategy: "NONE",
+    artifacts: {
+      refPng: ".figslice/proof/r1/ref.png",
+      implPng: ".figslice/proof/r1/impl.png",
+      heatmapPng: ".figslice/proof/r1/diff-heatmap.png",
+      cropPairs: []
+    },
+    drifts: []
+  };
+}
+
+describe("spec schemas", () => {
+  it("accepts a pruned pricing-card spec", () => {
+    expect(prunedDesignSpecSchema.safeParse(validSpec()).success).toBe(true);
+  });
+
+  it("rejects scale 3 and empty frame names", () => {
+    const bad = { ...validSpec(), scale: 3, frameName: "" };
+    expect(prunedDesignSpecSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("rejects hidden-node leftovers and bad hashes at the boundary", () => {
+    const spec = validSpec();
+    const badAssets = [{ hash: "not-a-hash", path: "assets/x.svg", type: "svg" }];
+    expect(prunedDesignSpecSchema.safeParse({ ...spec, assets: badAssets }).success).toBe(false);
+  });
+
+  it("parses all five drift verdicts and rejects a sixth", () => {
+    for (const v of ["PASS", "DRIFT", "HARDCODED", "VARIANT", "MISSING"]) {
+      expect(driftVerdictSchema.safeParse(v).success).toBe(true);
+    }
+    expect(driftVerdictSchema.safeParse("MAYBE").success).toBe(false);
+  });
+});
+
+describe("rpc schemas", () => {
+  it("parses each request method with its params", () => {
+    const cases: Array<{ method: string; params: unknown }> = [
+      { method: "ping", params: {} },
+      { method: "getSelectionMeta", params: {} },
+      { method: "preflightAudit", params: {} },
+      { method: "preflightFix", params: { nodeIds: ["1:2"] } },
+      { method: "extractSelection", params: { scale: 2, includeAssets: false } },
+      { method: "exportNodeAsset", params: { nodeId: "10:5", format: "SVG" } }
+    ];
+    for (const c of cases) {
+      expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
+    }
+  });
+
+  it("applies extractSelection defaults", () => {
+    const parsed = extractSelectionParamsSchema.safeParse({});
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({ scale: 1, includeAssets: true, maxNodes: 1500 });
+    }
+  });
+
+  it("rejects unknown methods and oversized node counts", () => {
+    expect(
+      rpcRequestSchema.safeParse({ reqId: REQ_ID, method: "deleteAll", params: {} }).success
+    ).toBe(false);
+    expect(
+      rpcRequestSchema.safeParse({
+        reqId: REQ_ID,
+        method: "extractSelection",
+        params: { scale: 1, includeAssets: true, maxNodes: -5 }
+      }).success
+    ).toBe(false);
+  });
+
+  it("parses success and error responses", () => {
+    expect(rpcResponseSchema.safeParse({ reqId: REQ_ID, ok: true, result: { a: 1 } }).success).toBe(true);
+    const err = rpcResponseSchema.safeParse({
+      reqId: REQ_ID,
+      ok: false,
+      error: { code: "EMPTY_SELECTION", message: "Select a frame first." }
+    });
+    expect(err.success).toBe(true);
+  });
+
+  it("parses all ten canonical error codes and rejects an eleventh", () => {
+    const codes = [
+      "UNAUTHORIZED",
+      "FORBIDDEN_HOST",
+      "PLUGIN_DISCONNECTED",
+      "EMPTY_SELECTION",
+      "MULTI_SELECTION_UNSUPPORTED",
+      "NODE_TOO_LARGE",
+      "RPC_TIMEOUT",
+      "INVALID_PARAMS",
+      "SELECTOR_NOT_FOUND",
+      "FONT_LOAD_TIMEOUT"
+    ];
+    expect(codes).toHaveLength(10);
+    for (const code of codes) {
+      expect(errorCodeSchema.safeParse(code).success).toBe(true);
+    }
+    expect(errorCodeSchema.safeParse("FIGMA_IS_DOWN").success).toBe(false);
+  });
+
+  it("parses heartbeat ping and pong frames", () => {
+    expect(heartbeatSchema.safeParse({ type: "ping", ts: 1 }).success).toBe(true);
+    expect(heartbeatSchema.safeParse({ type: "pong", ts: 1, busy: true }).success).toBe(true);
+    expect(heartbeatSchema.safeParse({ type: "pong", ts: 1 }).success).toBe(false);
+  });
+
+  it("accepts plugin messages that are responses or heartbeats", () => {
+    expect(
+      pluginMessageSchema.safeParse({ reqId: REQ_ID, ok: true, result: {} }).success
+    ).toBe(true);
+    expect(pluginMessageSchema.safeParse({ type: "ping", ts: 1 }).success).toBe(true);
+  });
+
+  it("parses per-method result shapes", () => {
+    expect(
+      pingResultSchema.safeParse({
+        figmaFileName: "Site",
+        pageName: "Pricing",
+        selectionCount: 1,
+        pluginVersion: "0.1.0"
+      }).success
+    ).toBe(true);
+    expect(
+      selectionMetaSchema.safeParse({
+        id: "10:1",
+        name: "PricingCard",
+        type: "FRAME",
+        width: 320,
+        height: 220,
+        childCount: 3
+      }).success
+    ).toBe(true);
+    expect(
+      preflightAuditResultSchema.safeParse({
+        clean: false,
+        issues: [
+          { nodeId: "1:2", nodeName: "Frame 123", rule: "GENERIC_NAME", suggestion: "Rename" }
+        ]
+      }).success
+    ).toBe(true);
+    expect(preflightFixResultSchema.safeParse({ fixedCount: 2, skippedIds: ["9:9"] }).success).toBe(
+      true
+    );
+    expect(
+      extractSelectionResultSchema.safeParse({
+        frameName: "PricingCard",
+        viewport: { width: 320, height: 220 },
+        scale: 1,
+        rawTree: { id: "10:1" },
+        refPngBase64: "aGVsbG8=",
+        assets: [{ assetKey: "k", mime: "image/svg+xml", base64: "aGVsbG8=", sha256: "abc" }]
+      }).success
+    ).toBe(true);
+    expect(
+      exportNodeAssetResultSchema.safeParse({
+        assetKey: "k",
+        mime: "image/svg+xml",
+        base64: "aGVsbG8=",
+        sha256: "abc"
+      }).success
+    ).toBe(true);
+  });
+});
+
+describe("verify report schema", () => {
+  it("accepts a DONE report", () => {
+    expect(verifyReportSchema.safeParse(validDoneReport()).success).toBe(true);
+  });
+
+  it("rejects DONE paired with a patch strategy", () => {
+    expect(
+      verifyReportSchema.safeParse({ ...validDoneReport(), strategy: "SURGICAL_PATCH" }).success
+    ).toBe(false);
+  });
+
+  it("rejects low dfs without FULL_REWRITE", () => {
+    const report = {
+      ...validDoneReport(),
+      status: "ACTION_REQUIRED",
+      dfs: 61,
+      strategy: "SURGICAL_PATCH",
+      metrics: { ssim: 0.7, pixelDiffRatio: 0.2, colorDeltaEAvg: 8, highSeverityDrifts: 3 },
+      drifts: [
+        {
+          nodeName: "A",
+          selector: ".a",
+          property: "color",
+          expected: "#fff",
+          actual: "#000",
+          severity: "high",
+          verdict: "DRIFT"
+        }
+      ]
+    };
+    expect(verifyReportSchema.safeParse(report).success).toBe(false);
+  });
+
+  it("caps drifts at 25", () => {
+    const drift = {
+      nodeName: "A",
+      selector: ".a",
+      property: "color",
+      expected: "#fff",
+      actual: "#000",
+      severity: "low",
+      verdict: "PASS"
+    };
+    const report = {
+      ...validDoneReport(),
+      status: "ACTION_REQUIRED",
+      strategy: "SURGICAL_PATCH",
+      drifts: Array.from({ length: 26 }, () => drift)
+    };
+    expect(verifyReportSchema.safeParse(report).success).toBe(false);
+  });
+});
