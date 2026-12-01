@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   attachTokens,
   flattenTailwindColors,
+  flattenValueTokens,
   parseCssVariables,
   pruneTree,
   isRawNode,
@@ -17,6 +18,7 @@ function tables(): TokenTable[] {
   return [parseCssVariables(CSS_VARS), flattenTailwindColors(TAILWIND)];
 }
 
+
 describe("token tables", () => {
   it("maps exact hex to the css var", () => {
     expect(resolveToken("#0F172A", tables())).toBe("var(--ink)");
@@ -30,6 +32,12 @@ describe("token tables", () => {
   it("leaves unmapped and unparseable values undefined", () => {
     expect(resolveToken("#123456", tables())).toBeUndefined();
     expect(resolveToken("notacolor", tables())).toBeUndefined();
+  });
+  it("maps non-color leaves on their literal in value tables", () => {
+    const table = flattenValueTokens({ fontSize: { base: "16px" }, spacing: { 4: "8px" }, blue: { 700: "#1D4ED8" } });
+    expect(table.get("16px")).toBe("fontSize-base");
+    expect(table.get("8px")).toBe("spacing-4");
+    expect(table.get("#1d4ed8")).toBe("blue-700");
   });
 });
 

@@ -158,6 +158,21 @@ export function compareProp(
   return { equal: expected.trim() === actual.trim() };
 }
 
+/**
+ * Spec-side value for a compared property. Figma emits the `background`
+ * shorthand where the DOM reports `background-color`; accept the shorthand
+ * when it holds a single parseable color.
+ */
+function specValue(css: Record<string, string>, compared: ComparedProp): string | undefined {
+  const direct = css[compared.css];
+  if (direct !== undefined) return direct;
+  if (compared.css === "background-color") {
+    const shorthand = css["background"];
+    if (shorthand !== undefined && deltaE(shorthand, shorthand) !== undefined) return shorthand;
+  }
+  return undefined;
+}
+
 function selectorFor(spec: PrunedNode, dom: DomNode | null): string {
   const id = dom?.figmaId ?? spec.id;
   return `[data-figma-id="${id}"]`;
@@ -237,7 +252,7 @@ export function styleDiff(
       continue;
     }
     for (const compared of COMPARED_PROPS) {
-      const expected = spec.css[compared.css];
+      const expected = specValue(spec.css, compared);
       if (expected === undefined) continue;
       const actual = d.css[compared.css] ?? "";
       const { equal, deltaE: de } = compareProp(expected, actual, compared.kind, compared.css);

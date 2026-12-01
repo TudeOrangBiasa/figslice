@@ -1,0 +1,24 @@
+{
+  "name": "@figslice/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "figslice": "./dist/cli.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@figslice/sdk": "workspace:*",
+    "commander": "^12.1.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.10",
+    "playwright": "^1.55.0",
+    "ws": "^8.18.0"
+  }
+}

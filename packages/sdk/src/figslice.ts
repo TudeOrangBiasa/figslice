@@ -1,0 +1,189 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Bridge, BridgeClient } from "@figslice/bridge";
+import {
+  extractSelectionResultSchema,
+  exportNodeAssetResultSchema,
+  preflightAuditResultSchema,
+  preflightFixResultSchema,
+  prunedDesignSpecSchema,
+  verifyReportSchema,
+  type ErrorCode,
+  type PreflightAuditResult,
+  type PreflightFixResult,
+  type PrunedDesignSpec,
+  type RpcMethod
+} from "@figslice/protocol";
+import {
+  attachAssets,
+  attachTokens,
+  collectAssetNodes,
+  dedupeAssets,
+  isRawNode,
+  pruneTree,
+  writeAssets,
+  type AssetInput,
+  type TokenTable
+} from "@figslice/pruner";
+import { captureAndExtract, diffPngs, ensureChromium, score, styleDiff } from "@figslice/verify";
+import type {
+  ExtractOptions,
+  ExtractResult,
+  FigSliceOptions,
+  VerifyOptions,
+  VerifyResult
+} from "./types.js";
+
+export type FigSlice = {
+  client: BridgeClient;
+  preflight(): Promise<PreflightAuditResult>;
+  preflightFix(nodeIds?: string[]): Promise<PreflightFixResult>;
+  extractSelection(opts: ExtractOptions): Promise<ExtractResult>;
+  verify(opts: VerifyOptions): Promise<VerifyResult>;
+};
+
+function codedError(code: ErrorCode, message: string): Error & { code: ErrorCode } {
+  const err = new Error(`${code}: ${message}`) as Error & { code: ErrorCode };
+  err.code = code;
+  return err;
+}
+
+function slugify(name: string): string {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug === "" ? "asset" : slug;
+}
+
+export async function createFigSlice(options: FigSliceOptions = {}): Promise<FigSlice> {
+  const port = options.port ?? Number(process.env["FIGSLICE_PORT"] ?? 3891);
+  const token = options.token ?? process.env["FIGSLICE_TOKEN"] ?? "";
+  const client = new BridgeClient({ port, token });
+
+  async function call<T>(method: RpcMethod, params: Record<string, unknown>, parse: (raw: unknown) => T): Promise<T> {
+    return parse(await client.call(method, params));
+  }
+
+  return {
+    client,
+    preflight: () => call("preflightAudit", {}, (raw) => preflightAuditResultSchema.parse(raw)),
+    preflightFix: (nodeIds?: string[]) =>
+      call("preflightFix", nodeIds === undefined ? {} : { nodeIds }, (raw) => preflightFixResultSchema.parse(raw)),
+    extractSelection: (opts) => extractImpl(client, opts),
+    verify: (opts) => verifyImpl(opts)
+  };
+}
+
+async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<ExtractResult> {
+  const scale = opts.scale ?? 1;
+  const includeAssets = opts.includeAssets ?? true;
+  const raw = await client.call("extractSelection", { scale, includeAssets });
+  const parsed = extractSelectionResultSchema.parse(raw);
+  if (!isRawNode(parsed.rawTree)) {
+    throw codedError("INVALID_PARAMS", "Plugin returned a malformed node tree.");
+  }
+  const root = pruneTree(parsed.rawTree);
+  if (opts.tokenTables !== undefined) attachTokens(root, opts.tokenTables);
+
+  const inlineByKey = new Map(parsed.assets.map((a) => [a.assetKey, a]));
+  const pendingIds = parsed.pendingAssetIds ?? [];
+  const fetched: AssetInput[] = [];
+  for (const node of collectAssetNodes(root)) {
+    const inline = inlineByKey.get(node.id);
+    if (inline !== undefined) {
+      fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: inline.base64 });
+    } else if (pendingIds.includes(node.id)) {
+      const got = exportNodeAssetResultSchema.parse(
+        await client.call("exportNodeAsset", { nodeId: node.id, format: "SVG" })
+      );
+      fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: got.base64 });
+    }
+  }
+  const deduped = dedupeAssets(fetched);
+  await mkdir(opts.outDir, { recursive: true });
+  const written = await writeAssets(opts.outDir, deduped);
+  attachAssets(
+    root,
+    new Map(deduped.records.map((r) => [r.key, r.path]))
+  );
+
+  const spec: PrunedDesignSpec = {
+    schemaVersion: "1.0",
+    extractedAt: new Date().toISOString(),
+    frameName: parsed.frameName,
+    scale: parsed.scale,
+    viewport: parsed.viewport,
+    assets: deduped.records.map((r) => ({
+      hash: r.hash,
+      path: r.path,
+      type: (r.path.endsWith(".svg") ? "svg" : r.path.endsWith(".webp") ? "webp" : "png") as "svg" | "png" | "webp"
+    })),
+    root
+  };
+  const checked = prunedDesignSpecSchema.parse(spec);
+  const specPath = join(opts.outDir, "spec.json");
+  await writeFile(specPath, JSON.stringify(checked, null, 2));
+  const refPath = join(opts.outDir, "ref.png");
+  await writeFile(refPath, Buffer.from(parsed.refPngBase64, "base64"));
+  return { specPath, refPath, assetPaths: written, root };
+}
+
+async function verifyImpl(opts: VerifyOptions): Promise<VerifyResult> {
+  if ((opts.url === undefined) === (opts.html === undefined)) {
+    throw codedError("INVALID_PARAMS", "verify needs exactly one of url or html.");
+  }
+  const specRaw: unknown = JSON.parse(await readFile(join(opts.specDir, "spec.json"), "utf8"));
+  const spec = prunedDesignSpecSchema.parse(specRaw);
+  let refBuf: Buffer;
+  try {
+    refBuf = await readFile(join(opts.specDir, "ref.png"));
+  } catch {
+    throw codedError("INVALID_PARAMS", `No ref.png in ${opts.specDir}; run extract first.`);
+  }
+  const source = opts.html !== undefined ? { html: opts.html } : { url: opts.url as string };
+  const render = await captureAndExtract(source, { viewport: spec.viewport, scale: spec.scale }, opts.selector);
+  const visual = diffPngs(refBuf, render.buffer);
+  const tables: TokenTable[] = opts.tokenTables ?? [];
+  const styled = styleDiff(spec.root, render.dom, tables);
+  const passRate = styled.stats.total === 0 ? 1 : styled.stats.passes / styled.stats.total;
+  const s = score({
+    ssim: visual.ssim,
+    pixelDiffRatio: visual.pixelDiffRatio,
+    stylePassRate: passRate,
+    avgDeltaE: styled.stats.avgDeltaE,
+    highSeverityDrifts: styled.stats.highSeverityDrifts,
+    threshold: opts.threshold
+  });
+  const report = verifyReportSchema.parse({
+    status: s.status,
+    dfs: s.dfs,
+    metrics: {
+      ssim: visual.ssim,
+      pixelDiffRatio: visual.pixelDiffRatio,
+      colorDeltaEAvg: styled.stats.avgDeltaE,
+      highSeverityDrifts: styled.stats.highSeverityDrifts
+    },
+    strategy: s.strategy,
+    artifacts: {
+      refPng: opts.artifacts.refPng,
+      implPng: opts.artifacts.implPng,
+      heatmapPng: opts.artifacts.heatmapPng,
+      cropPairs: opts.artifacts.cropPairs
+    },
+    drifts: styled.drifts
+  });
+  return { report, heatmap: visual.heatmap, crops: visual.cropPairs, implPng: render.buffer };
+}
+
+/** Start a loopback relay for SDK and CLI callers. Token stays in memory. */
+export async function serveBridge(options: { port?: number } = {}): Promise<{
+  bridge: Bridge;
+  token: string;
+  port: number;
+  stop: () => Promise<void>;
+}> {
+  const bridge = new Bridge({ port: options.port });
+  await bridge.start();
+  return { bridge, token: bridge.token, port: bridge.actualPort, stop: () => bridge.stop() };
+}
+
+export { ensureChromium };
+export type { TokenTable };

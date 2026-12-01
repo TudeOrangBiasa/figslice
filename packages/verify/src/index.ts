@@ -1,3 +1,4 @@
+export * from "./browsers.js";
 export * from "./color-diff.js";
 export * from "./dom-extractor.js";
 export * from "./renderer.js";

@@ -106,7 +106,8 @@ export type CapturedRender = {
 /** Capture the screenshot and the DOM snapshot in one browser session. */
 export async function captureAndExtract(
   source: CaptureSource,
-  options: CaptureOptions
+  options: CaptureOptions,
+  selector?: string
 ): Promise<CapturedRender> {
   const browser = await chromium.launch();
   try {
@@ -122,6 +123,14 @@ export async function captureAndExtract(
         await page.goto(source.url, { waitUntil: "networkidle" });
       }
       await page.evaluate(() => document.fonts.ready);
+      if (selector !== undefined) {
+        const found = await page.evaluate((sel: string) => document.querySelector(sel) !== null, selector);
+        if (!found) {
+          const err = new Error(`Selector not found: ${selector}`) as Error & { code: "SELECTOR_NOT_FOUND" };
+          err.code = "SELECTOR_NOT_FOUND";
+          throw err;
+        }
+      }
       const buffer = await page.screenshot({ type: "png" });
       const dom = await extractDom(page);
       return { buffer, width: options.viewport.width, height: options.viewport.height, dom };

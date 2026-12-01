@@ -46,6 +46,24 @@ export function flattenTailwindColors(colors: unknown, prefix = ""): TokenTable 
   }
   return table;
 }
+/**
+ * Flatten any token section, colors or not. Color values normalize to hex
+ * so computed rgb() hits them; anything else keys on its trimmed literal,
+ * so a 16px spacing token still grounds a 16px render.
+ */
+export function flattenValueTokens(values: unknown, prefix = ""): TokenTable {
+  const table: TokenTable = new Map();
+  if (typeof values !== "object" || values === null) return table;
+  for (const [key, value] of Object.entries(values)) {
+    const name = prefix === "" ? key : `${prefix}-${key}`;
+    if (typeof value === "string") {
+      table.set(normalizeColor(value) ?? value.trim(), name);
+    } else {
+      for (const [k, v] of flattenValueTokens(value, name)) table.set(k, v);
+    }
+  }
+  return table;
+}
 
 /** First exact token match across tables. Undefined means HARDCODED downstream. */
 export function resolveToken(rawValue: string, tables: TokenTable[]): string | undefined {

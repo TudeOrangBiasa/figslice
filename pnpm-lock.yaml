@@ -46,6 +46,25 @@ importers:
         specifier: ^8.18.2
         version: 8.18.2
 
+  packages/cli:
+    dependencies:
+      '@figslice/sdk':
+        specifier: workspace:*
+        version: link:../sdk
+      commander:
+        specifier: ^12.1.0
+        version: 12.1.0
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.2
+      playwright:
+        specifier: ^1.55.0
+        version: 1.65.1
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.1
+
   packages/plugin:
     devDependencies:
       '@figma/plugin-typings':
@@ -72,6 +91,28 @@ importers:
       culori:
         specifier: ^4.0.0
         version: 4.0.2
+
+  packages/sdk:
+    dependencies:
+      '@figslice/bridge':
+        specifier: workspace:*
+        version: link:../bridge
+      '@figslice/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@figslice/pruner':
+        specifier: workspace:*
+        version: link:../pruner
+      '@figslice/verify':
+        specifier: workspace:*
+        version: link:../verify
+    devDependencies:
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.2
+      ws:
+        specifier: ^8.18.0
+        version: 8.23.1
 
   packages/verify:
     dependencies:
@@ -696,6 +737,10 @@ packages:
 
   color-name@1.1.4:
     resolution: {integrity: sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA==}
+
+  commander@12.1.0:
+    resolution: {integrity: sha512-Vw8qHK3bZM9y/P10u3Vib8o/DdkvA2OtPtZvD871QKjy74Wj1WSKFILMPRPSdUSx5RFK1arlJzEtA4PkFgnbuA==}
+    engines: {node: '>=18'}
 
   commander@4.1.1:
     resolution: {integrity: sha512-NOKm8xhkzAjzFx8B2v5OAHT+u5pRQc2UCa2Vq9jYL/31o2wi9mxBA7LIFs3sV5VSC49z6pEhfbMULvShKj26WA==}
@@ -1800,6 +1845,8 @@ snapshots:
       color-name: 1.1.4
 
   color-name@1.1.4: {}
+
+  commander@12.1.0: {}
 
   commander@4.1.1: {}
 

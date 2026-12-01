@@ -1,0 +1,27 @@
+{
+  "name": "@figslice/sdk",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@figslice/bridge": "workspace:*",
+    "@figslice/protocol": "workspace:*",
+    "@figslice/pruner": "workspace:*",
+    "@figslice/verify": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.5.10",
+    "ws": "^8.18.0"
+  }
+}
