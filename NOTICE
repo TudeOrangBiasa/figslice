@@ -1,0 +1,27 @@
+FigSlice is MIT licensed. It adapts MIT-licensed patterns from these
+upstream projects; their original licenses and copyrights remain with their
+authors. Preserve this file when redistributing.
+
+1. awdr74100/figwright (MIT) — loopback WebSocket relay on 127.0.0.1 with
+   Host/Origin checks, leader/follower handover, and the 40 ms Figma sandbox
+   yielding pattern. Adapted in packages/bridge and packages/plugin; the
+   135+ authoring/write tools were not taken.
+
+2. M00N7682/imugi (MIT) — Playwright capture, SSIM plus pixelmatch diff, red
+   diff heatmap, and side-by-side region crop pairs with the < 0.7 rewrite vs
+   >= 0.7 surgical-patch threshold. Adapted in packages/verify; the
+   FIGMA_TOKEN REST spec diff was replaced with the local PrunedDesignSpec.
+
+3. kosaki08/uimatch (MIT) — composite Design Fidelity Score (0-100),
+   CIEDE2000 perceptual color metric, and deterministic CLI exit codes
+   (0 pass, 1 fail, 2 config error). Adapted in packages/verify and
+   packages/cli; the monorepo plugin SPI was simplified to direct modules.
+
+4. jeltehomminga/figma-design-skills (MIT) — PASS, DRIFT, HARDCODED, VARIANT,
+   MISSING verdict taxonomy, repo-token reverse lookup, and the bounded
+   3-iteration cap. Adapted in packages/verify and skills/figslice; Dev Mode
+   MCP extraction was replaced with `figslice extract`.
+
+5. tercumantanumut/sunnysideFigma-Context-MCP (MIT) — calling
+   node.getCSSAsync() inside the Figma Plugin API on the Free Plan.
+   Adapted in packages/plugin; the REST fallback dependency was removed.

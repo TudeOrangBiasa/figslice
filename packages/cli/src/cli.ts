@@ -2,6 +2,7 @@
 import { Command } from "commander";
 import { extractCommand } from "./commands/extract.js";
 import { initCommand } from "./commands/init.js";
+import { mcpCommand } from "./mcp-codemode.js";
 import { preflightCommand } from "./commands/preflight.js";
 import { serveCommand } from "./commands/serve.js";
 import { verifyCommand } from "./commands/verify.js";
@@ -99,5 +100,12 @@ program
       });
     }
   );
+
+program
+  .command("mcp")
+  .description("Serve the 2-tool Code-Mode MCP bridge over stdio (MCP clients without shell)")
+  .action(async () => {
+    await mcpCommand();
+  });
 
 await program.parseAsync(process.argv);

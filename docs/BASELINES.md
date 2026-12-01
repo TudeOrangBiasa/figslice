@@ -1,4 +1,4 @@
-# Baselines (PR-01 protocol through PR-06 SDK/CLI)
+# Baselines (PR-01 protocol through PR-07 release)
 
 Measured with `/usr/bin/time -p` on this machine. Later PRs fail above 2x without justification.
 
@@ -7,6 +7,5 @@ Measured with `/usr/bin/time -p` on this machine. Later PRs fail above 2x withou
 - `pnpm --filter @figslice/pruner test`: 1.89 s (15 tests, noisy-tree reduction >= 0.5 asserted)
 - `pnpm --filter @figslice/verify test`: ~4 s (17 tests, 5 headless Chromium captures)
 - `pnpm --filter @figslice/plugin test`: ~2 s (10 tests, esbuild IIFE bundle)
-- `pnpm --filter @figslice/bridge test`: ~4 s (16 tests, live loopback sockets plus 300 ms busy hold)
+- `pnpm --filter @figslice/cli test`: ~35 s (3 tests incl. 30 s sandbox kill proof)
 - `pnpm --filter @figslice/sdk test`: ~5 s (4 tests, live bridge plus Chromium captures)
-- `pnpm --filter @figslice/cli test`: ~7 s (1 test, full extract plus verify e2e)
