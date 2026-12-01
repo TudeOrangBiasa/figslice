@@ -1,0 +1,17 @@
+{
+  "name": "@figslice/plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint src test",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.143.0",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.27.0"
+  }
+}

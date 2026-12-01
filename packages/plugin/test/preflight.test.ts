@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyPreflightFix,
+  auditPreflight,
+  planPreflightFix,
+  type AuditNode,
+  type FixApi
+} from "../src/index.js";
+
+function frame(id: string, name: string, kids: AuditNode[], layoutMode?: string): AuditNode {
+  return { id, name, type: "FRAME", layoutMode, absoluteBoundingBox: { x: 0, y: 0, width: 300, height: 200 }, children: kids };
+}
+
+function rect(id: string, name: string, x: number, y: number, w = 50, h = 50): AuditNode {
+  return { id, name, type: "RECTANGLE", absoluteBoundingBox: { x, y, width: w, height: h } };
+}
+
+describe("auditPreflight", () => {
+  it("flags generic names, missing auto layout, and overlaps", () => {
+    const selection = [
+      frame("1:1", "Frame 123", [rect("1:2", "Rectangle 45", 0, 0), rect("1:3", "Card", 25, 25)])
+    ];
+    const { clean, issues } = auditPreflight(selection);
+    expect(clean).toBe(false);
+    const rules = issues.map((i) => i.rule).sort();
+    expect(rules).toEqual(["GENERIC_NAME", "GENERIC_NAME", "NO_AUTO_LAYOUT", "OVERLAPPING_SIBLINGS"]);
+  });
+
+  it("passes a clean auto-layout frame", () => {
+    const selection = [
+      frame("1:1", "PricingCard", [rect("1:2", "Title", 0, 0, 100, 20), rect("1:3", "Body", 0, 28, 100, 40)], "VERTICAL")
+    ];
+    expect(auditPreflight(selection)).toEqual({ clean: true, issues: [] });
+  });
+});
+
+describe("planPreflightFix", () => {
+  it("plans HORIZONTAL for a shared row centerline", () => {
+    const selection = [
+      frame("1:1", "Row", [rect("1:2", "A", 0, 0, 40, 40), rect("1:3", "B", 48, 1, 40, 40)])
+    ];
+    expect(planPreflightFix(selection)).toEqual([{ nodeId: "1:1", mode: "HORIZONTAL" }]);
+  });
+
+  it("plans VERTICAL for a shared column centerline", () => {
+    const selection = [
+      frame("1:1", "Col", [rect("1:2", "A", 0, 0, 40, 40), rect("1:3", "B", 1, 48, 40, 40)])
+    ];
+    expect(planPreflightFix(selection)).toEqual([{ nodeId: "1:1", mode: "VERTICAL" }]);
+  });
+
+  it("skips ambiguous diagonal layouts", () => {
+    const selection = [
+      frame("1:1", "Mess", [rect("1:2", "A", 0, 0, 40, 40), rect("1:3", "B", 60, 60, 40, 40)])
+    ];
+    expect(planPreflightFix(selection)).toEqual([]);
+  });
+});
+
+describe("applyPreflightFix", () => {
+  it("applies inside one undo step and reports skips", () => {
+    const targets = new Map([["1:1", { layoutMode: "NONE", itemSpacing: 8 }]]);
+    let undos = 0;
+    const api: FixApi = {
+      commitUndo: () => {
+        undos += 1;
+      },
+      findNode: (id) => targets.get(id)
+    };
+    const out = applyPreflightFix(
+      [{ nodeId: "1:1", mode: "HORIZONTAL" }, { nodeId: "9:9", mode: "VERTICAL" }],
+      api
+    );
+    expect(out).toEqual({ fixedCount: 1, skippedIds: ["9:9"] });
+    expect(undos).toBe(1);
+    expect(targets.get("1:1")).toEqual({ layoutMode: "HORIZONTAL", itemSpacing: 0 });
+  });
+});

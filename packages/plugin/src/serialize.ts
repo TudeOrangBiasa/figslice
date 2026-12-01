@@ -1,0 +1,87 @@
+/** Structural view of a Figma scene node for serialization. Satisfied by mocks and real nodes. */
+export type SerializableNode = {
+  id: string;
+  name: string;
+  type: string;
+  visible?: boolean;
+  opacity?: number;
+  absoluteBoundingBox?: { x: number; y: number; width: number; height: number } | null;
+  layoutMode?: string;
+  itemSpacing?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  characters?: string;
+  boundVariables?: Record<string, unknown>;
+  getCSSAsync?: () => Promise<Record<string, string>>;
+  exportAsync?: (opts: { format: "PNG" | "SVG"; scale?: number }) => Promise<Uint8Array>;
+  children?: readonly SerializableNode[];
+};
+
+export type SerializedNode = {
+  id: string;
+  name: string;
+  type: string;
+  visible?: boolean;
+  opacity?: number;
+  absoluteBoundingBox?: { x: number; y: number; width: number; height: number };
+  layoutMode?: string;
+  itemSpacing?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  css?: Record<string, string>;
+  characters?: string;
+  boundVariables?: Record<string, unknown>;
+  children?: SerializedNode[];
+};
+
+let lastYield = Date.now();
+
+/** Yield to the Figma main thread when a traversal slice exceeds 40 ms. */
+export async function maybeYield(now = Date.now()): Promise<void> {
+  if (now - lastYield > 40) {
+    lastYield = now;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+async function serializeOne(node: SerializableNode): Promise<SerializedNode> {
+  await maybeYield();
+  const out: SerializedNode = { id: node.id, name: node.name, type: node.type };
+  if (node.visible !== undefined) out.visible = node.visible;
+  if (node.opacity !== undefined) out.opacity = node.opacity;
+  if (node.absoluteBoundingBox !== undefined && node.absoluteBoundingBox !== null) {
+    out.absoluteBoundingBox = node.absoluteBoundingBox;
+  }
+  if (node.layoutMode !== undefined) out.layoutMode = node.layoutMode;
+  if (node.itemSpacing !== undefined) out.itemSpacing = node.itemSpacing;
+  if (node.paddingTop !== undefined) out.paddingTop = node.paddingTop;
+  if (node.paddingRight !== undefined) out.paddingRight = node.paddingRight;
+  if (node.paddingBottom !== undefined) out.paddingBottom = node.paddingBottom;
+  if (node.paddingLeft !== undefined) out.paddingLeft = node.paddingLeft;
+  if (node.characters !== undefined) out.characters = node.characters;
+  if (node.boundVariables !== undefined) out.boundVariables = node.boundVariables;
+  if (node.getCSSAsync !== undefined) {
+    try {
+      out.css = await node.getCSSAsync();
+    } catch {
+      out.css = {};
+    }
+  }
+  const kids = node.children ?? [];
+  if (kids.length > 0) {
+    const outKids: SerializedNode[] = [];
+    for (const kid of kids) outKids.push(await serializeOne(kid));
+    out.children = outKids;
+  }
+  return out;
+}
+
+/** Deep-serialize a selected subtree, yielding every 40 ms so Figma never freezes. */
+export async function serializeTree(root: SerializableNode): Promise<SerializedNode> {
+  lastYield = Date.now();
+  return serializeOne(root);
+}

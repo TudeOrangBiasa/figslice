@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { font: 12px system-ui; margin: 12px; }
+  #dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #999; }
+  #dot.on { background: #16a34a; }
+  input { width: 220px; }
+</style>
+</head>
+<body>
+  <p><span id="dot"></span> <span id="status">Disconnected</span></p>
+  <p>Port <input id="port" value="3891" size="6"> Token <input id="token" placeholder="pairing token"></p>
+  <p><button id="connect">Connect</button></p>
+  <script>
+    const dot = document.getElementById('dot');
+    const status = document.getElementById('status');
+    let ws = null;
+
+    function setStatus(on, text) {
+      if (on) dot.classList.add('on'); else dot.classList.remove('on');
+      status.textContent = text;
+    }
+
+    // code.ts -> bridge: figma.ui.postMessage lands here as event.data.pluginMessage.
+    onmessage = (ev) => {
+      const msg = ev.data && ev.data.pluginMessage;
+      if (msg && msg.reqId && ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+    };
+
+    document.getElementById('connect').onclick = () => {
+      const port = document.getElementById('port').value || '3891';
+      const token = document.getElementById('token').value;
+      if (ws) ws.close();
+      ws = new WebSocket('ws://127.0.0.1:' + port + '/ws');
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ token }));
+        setStatus(true, 'Connected (127.0.0.1:' + port + ')');
+      };
+      ws.onmessage = (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        if (msg && msg.type === 'ping') {
+          ws.send(JSON.stringify({ type: 'pong', ts: msg.ts, busy: false }));
+          return;
+        }
+        // bridge -> code.ts: wrap so code receives the bare request object.
+        parent.postMessage({ pluginMessage: msg }, '*');
+      };
+      ws.onclose = () => setStatus(false, 'Disconnected');
+      ws.onerror = () => setStatus(false, 'Connection error');
+    };
+  </script>
+</body>
+</html>
