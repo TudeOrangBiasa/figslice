@@ -1,0 +1,87 @@
+# RPC-CONTRACT.md — Local Loopback Wire Protocol & Error Codes
+
+This document defines the exact wire protocol between `packages/plugin` (Figma Desktop), `packages/bridge` (Loopback Relay), and `packages/sdk` / `packages/cli`. All payloads MUST be validated with Zod schemas from `packages/protocol`.
+
+## 1. Endpoints & Security Headers
+
+Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bind `0.0.0.0`.
+
+| Endpoint | Transport | Caller | Required Validation |
+|---|---|---|---|
+| `ws://127.0.0.1:3891/ws` | WebSocket | Figma Plugin UI (`ui.html`) | `Host` is loopback; `Origin` is `null` or Figma sandbox; query/first auth frame carries valid pairing token. |
+| `POST http://127.0.0.1:3891/rpc` | HTTP JSON | `@figslice/sdk` / `figslice` CLI | `Host` is loopback; `Content-Type: application/json`; `Authorization: Bearer <token>` verified via `crypto.timingSafeEqual`. |
+| `GET http://127.0.0.1:3891/health` | HTTP JSON | SDK / CLI / Plugin UI | `Host` is loopback; returns `{ ok, pluginConnected, sessionId, uptimeMs }` (never exposes token). |
+
+## 2. Message Envelopes
+
+### Request Frame (`bridge` → `plugin` over WS, or `sdk` → `bridge` over HTTP `/rpc`)
+```json
+{
+  "reqId": "uuid-v4",
+  "method": "extractSelection",
+  "params": {
+    "scale": 1,
+    "includeAssets": true,
+    "maxNodes": 1500
+  }
+}
+```
+
+### Success Response Frame
+```json
+{
+  "reqId": "uuid-v4",
+  "ok": true,
+  "result": { }
+}
+```
+
+### Error Response Frame
+```json
+{
+  "reqId": "uuid-v4",
+  "ok": false,
+  "error": {
+    "code": "EMPTY_SELECTION",
+    "message": "No node is currently selected in Figma Desktop.",
+    "details": { "pageName": "Pricing" }
+  }
+}
+```
+
+### Heartbeat Frames (WS Keep-Alive, Every 5 Seconds)
+- Bridge sends: `{ "type": "ping", "ts": 1764520000000 }`
+- Plugin replies: `{ "type": "pong", "ts": 1764520000000, "busy": false }`
+- If `busy: true` (plugin is mid-traversal/export), bridge resets timeout and does NOT mark the plugin dead.
+
+## 3. RPC Method Catalog
+
+| Method | Direction | Params | Result Summary |
+|---|---|---|---|
+| `ping` | SDK → Bridge → Plugin | `{}` | `{ figmaFileName, pageName, selectionCount, pluginVersion }` |
+| `getSelectionMeta` | SDK → Bridge → Plugin | `{}` | Array of `{ id, name, type, width, height, childCount }` for current selection |
+| `preflightAudit` | SDK → Bridge → Plugin | `{}` | `{ clean: boolean, issues: Array<{ nodeId, nodeName, rule: 'NO_AUTO_LAYOUT' \| 'GENERIC_NAME' \| 'OVERLAPPING_SIBLINGS', suggestion }> }` |
+| `preflightFix` | SDK → Bridge → Plugin | `{ nodeIds?: string[] }` | Applies safe Auto Layout wrapping in 1 undo step (`figma.commitUndo()`); returns `{ fixedCount, skippedIds }` |
+| `extractSelection` | SDK → Bridge → Plugin | `{ scale: 1 \| 2, includeAssets: boolean, maxNodes?: number }` | `{ frameName, viewport, scale, rawTree, refPngBase64, assets: Array<{ assetKey, mime, base64, sha256 }> }` |
+| `exportNodeAsset` | SDK → Bridge → Plugin | `{ nodeId: string, format: 'SVG' \| 'PNG', scale?: 1 \| 2 }` | `{ assetKey, mime, base64, sha256 }` |
+
+## 4. Large Binary Payload Handling
+
+- Maximum single WS frame size: **16 MB** (`maxPayload: 16 * 1024 * 1024`).
+- If `extractSelection` payload exceeds **8 MB** (e.g., high-res hero images at `2x`), plugin MUST omit heavy bitmap `base64` fields from the initial tree response, return `pendingAssetIds: string[]`, and let `bridge`/`sdk` fetch each asset sequentially via `exportNodeAsset`.
+- Every binary payload MUST include a lowercase hex `sha256` checksum computed before/verified after transfer (or verified by `packages/pruner` upon decode).
+
+## 5. Canonical Error Codes
+
+| Code | HTTP Status | CLI Exit Code | Meaning & Recovery Action |
+|---|---|---|---|
+| `UNAUTHORIZED` | `401` | `2` | Missing or invalid Bearer pairing token. Re-read token from active `figslice serve` session. |
+| `FORBIDDEN_HOST` | `403` | `2` | Non-loopback `Host` or disallowed `Origin` header rejected (DNS rebinding guard). |
+| `PLUGIN_DISCONNECTED` | `503` | `2` | No Figma plugin connected after 30s resume window. Open FigSlice plugin in Figma Desktop. |
+| `EMPTY_SELECTION` | `400` | `2` | User has not selected a frame/component in Figma. Select 1 target node and retry. |
+| `MULTI_SELECTION_UNSUPPORTED` | `400` | `2` | More than 1 top-level node selected for single-frame `extractSelection`. Select 1 root frame. |
+| `NODE_TOO_LARGE` | `422` | `2` | Node count exceeds `maxNodes` (default `1500`). Slice a narrower section or component. |
+| `RPC_TIMEOUT` | `504` | `2` | Plugin did not respond within `60s` (not marked busy). Restart plugin in Figma. |
+| `INVALID_PARAMS` | `400` | `2` | Zod validation failed on request parameters. |
+| `SELECTOR_NOT_FOUND` | N/A (Verify) | `2` | Playwright could not find target CSS `selector` on the rendered page. |
+| `FONT_LOAD_TIMEOUT` | N/A (Verify) | `2` | `document.fonts.ready` did not settle within `10s`. Verify local dev server font URLs. |
