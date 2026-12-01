@@ -5,6 +5,7 @@ export type DomNode = {
   text: string;
   box: { x: number; y: number; width: number; height: number };
   css: Record<string, string>;
+  figmaId?: string;
 };
 
 /** Computed-style properties compared against the pruned spec (FR-13). */
@@ -38,6 +39,7 @@ export async function extractDom(page: Page): Promise<DomNode[]> {
       text: string;
       box: { x: number; y: number; width: number; height: number };
       css: Record<string, string>;
+      figmaId?: string;
     }> = [];
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
     let current = walker.nextNode();
@@ -50,12 +52,15 @@ export async function extractDom(page: Page): Promise<DomNode[]> {
           const cs = getComputedStyle(el);
           const css: Record<string, string> = {};
           for (const p of props) css[p] = cs.getPropertyValue(p);
-          out.push({
+          const node: (typeof out)[number] = {
             tag,
             text: (el.textContent ?? "").trim().slice(0, 300),
             box: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
             css
-          });
+          };
+          const figmaId = el.getAttribute("data-figma-id");
+          if (figmaId !== null) node.figmaId = figmaId;
+          out.push(node);
         }
       }
       current = walker.nextNode();

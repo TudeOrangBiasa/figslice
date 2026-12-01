@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PricingCard drift</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #FFFFFF; }
+  .card {
+    width: 320px; height: 220px;
+    padding: 16px 24px 24px 24px;
+    display: flex; flex-direction: column; gap: 16px;
+    background: #F8FAFC;
+    border: 1px solid #CBD5E1;
+    border-radius: 12px;
+  }
+  .title {
+    font-family: Inter, sans-serif;
+    font-size: 16px; font-weight: 600; line-height: 28px;
+    color: #0F172A;
+  }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .check {
+    width: 16px; height: 16px; border-radius: 9999px;
+    background: #1D4ED8;
+  }
+  .label { font-family: Inter, sans-serif; font-size: 14px; color: #0F172A; }
+</style>
+</head>
+<body>
+  <div class="card" data-figma-id="10:1">
+    <div class="title" data-figma-id="10:4">Pro Plan</div>
+    <div class="row">
+      <div class="check" data-figma-id="10:5"></div>
+      <div class="label">Unlimited projects</div>
+    </div>
+  </div>
+</body>
+</html>

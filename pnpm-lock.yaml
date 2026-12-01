@@ -53,6 +53,9 @@ importers:
       '@figslice/protocol':
         specifier: workspace:*
         version: link:../protocol
+      culori:
+        specifier: ^4.0.0
+        version: 4.0.2
       pixelmatch:
         specifier: ^7.1.0
         version: 7.2.0
