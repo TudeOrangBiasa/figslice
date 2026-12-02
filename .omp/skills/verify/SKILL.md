@@ -5,7 +5,7 @@ description: FigSlice local Extract-Build-Verify driver. CLI plus Playwright har
 
 # FigSlice verify driver
 
-Base state on 2026-12-01: repo holds specs only (`AGENTS.md`, `docs/`). No `package.json`, no `packages/`. `Launch` and `Drive` below activate as milestones `M1` through `M5` land. Until then `Doctor` correctly reports NOT READY and refuses to drive. Helpers run today with plain `node`, zero deps.
+Base state 2026-12-02: monorepo built, milestones `M1`–`M6` plus the `NODE_TOO_LARGE` / `pendingAssetIds` / send-hardening fixes landed, 87 tests green offline. `Launch` assumes a fresh clone with `pnpm install` done. Until `doctor` reports READY, fix the listed piece instead of driving. The golden fixtures live in `fixtures/html/` and `fixtures/figma/`; the pipeline tests capture them through headless Chromium with in-memory HTML, no fixture server needed.
 
 ## Launch
 
@@ -15,7 +15,7 @@ Milestone order is `M1` to `M6` from `docs/SRS.md`. Never skip ahead.
    `pnpm install`
    `pnpm typecheck && pnpm lint && pnpm test`
 2. Start the app under test. Pick one, never both on the same port:
-   - Bridge for extract and preflight: `pnpm --filter @figslice/cli exec figslice serve --port 3891` (override with `FIGSLICE_PORT`). Ready when `GET http://127.0.0.1:3891/health` returns `{"ok":true}` with `pluginConnected:true`. Record the server PID in `$FIGSLICE_PID_FILE` (default `.figslice/.serve.pid`).
+   - Bridge for extract and preflight: `pnpm --filter @figslice/cli exec figslice serve --port 3891` (override with `FIGSLICE_PORT`). The CLI writes its PID to `$FIGSLICE_PID_FILE` (default `.figslice/.serve.pid`) and removes it on shutdown. Ready when `GET http://127.0.0.1:3891/health` returns `{"ok":true}` with `pluginConnected:true`. Doctor fails a stale PID file whose process is dead: delete it before serving again.
    - Static preview for verify: serve the implemented component, for example `pnpm --filter preview-app dev -- --port 3000`. Ready when the target route answers `200` and `await document.fonts.ready` settles inside Chromium.
 3. Playwright Chromium is installed once via `figslice init` (`npx playwright install chromium`, Chromium only per ADR-006). Verify reuse a warm browser context inside an SDK loop to stay under 5 seconds per round on a 1440x900 frame.
 4. Teardown is Cleanup below. Launch from an empty state dir: `rm -rf .figslice/current && mkdir -p .figslice/current/assets .figslice/proof`.
@@ -38,14 +38,14 @@ Harness is `figslice` CLI plus headless Chromium. Stable handles beat coordinate
 4. Verify, one round:
    `figslice verify --url http://localhost:3000/pricing --selector "[data-testid='pricing-card']" --spec .figslice/current --json > .figslice/proof/verify-report.json 2> .figslice/proof/verify.stderr`
    Exit `0` pass (`DFS >= threshold`, default 96, `highSeverityDrifts === 0`), `1` drift, `2` config or selector error. `stdout` must be pure JSON; all logs go to `stderr`. Validate with `node .omp/skills/verify/helpers/verify-report-check.mjs .figslice/proof/verify-report.json`.
-5. Golden offline pair (M3 gate, no Figma needed): serve `fixtures/html/` on ephemeral `127.0.0.1` inside Vitest, viewport exactly `320x220`, `deviceScaleFactor` equal to spec scale, wait `networkidle` plus `await document.fonts.ready`. Case A `pricing-card-exact.html` must yield `DONE`, `dfs >= 99`, `pixelDiffRatio <= 0.005`, exit `0`. Case B `pricing-card-drift.html` must yield `ACTION_REQUIRED` with `paddingTop` 24px vs 16px, `fontSize` 20px vs 16px, and `backgroundColor` `HARDCODED` with `deltaE > 0`, plus `heatmapPng` on disk and at least one crop pair, exit `1`. Two back-to-back captures of Case A must give `pixelDiffRatio === 0`.
+5. Golden offline pair (no Figma needed): capture `fixtures/html/` through headless Chromium with in-memory HTML, viewport exactly `320x220`, `deviceScaleFactor` equal to spec scale, wait `networkidle` plus `await document.fonts.ready`. Case A must come from two independent captures diffed against each other (`pixelDiffRatio === 0`, never a self-diff), yielding `DONE`, `dfs >= 99`, exit `0`. Case B `pricing-card-drift.html` must yield `ACTION_REQUIRED` with `paddingTop` 24px vs 16px, `fontSize` 20px vs 16px, and `backgroundColor` `HARDCODED` with `deltaE > 0`, plus `heatmapPng` on disk and at least one crop pair, exit `1`.
 6. Patch loop is bounded at 3 iterations. Patch only the numerics the report names (`design: 24px -> rendered: 16px`), rerun step 4, stop honestly at iteration 3 whatever the score.
 
 ## Evidence
 
 A proof exercises the real user path through the CLI and the real render, never internal setters or test-only endpoints. Capture the action and the resulting state, not just the final screen. Check side effects alongside pixels: files written, `assetPath` links, rows or refs touched. Mocks only where a production boundary already isolates the external system. A dry run that claims to skip writes is verified by observing files, network, and git refs, never trusted by name.
 
-Keep every artifact under `.figslice/proof/<run-id>/`: the exact command lines, `verify-report.json`, `verify.stderr`, `ref.png`, `impl.png`, `diff-heatmap.png`, `crop-*.png`. After Cleanup, confirm the proof directory still exists; a cleanup that eats the proof fails the run. Serialized `VerifyReport` stays under 2,000 tokens (`chars / 4 < 2000`), drifts capped at top 25 by severity, file paths only, never inline base64. Enforce with the report checker in Helpers.
+Keep every artifact under `.figslice/proof/<run-id>/`: the exact command lines, `verify-report.json`, `verify.stderr`, `ref.png`, `impl.png`, `diff-heatmap.png`, `crop-*.png`, and `proof.html`. Open `proof.html` straight from disk for the human check: it inlines every image plus the verdict table, no server needed. After Cleanup, confirm the proof directory still exists; a cleanup that eats the proof fails the run. Serialized `VerifyReport` stays under 2,000 tokens (`chars / 4 < 2000`), drifts capped at top 25 by severity, file paths only, never inline base64. Enforce with the report checker in Helpers.
 
 ## Cleanup
 
@@ -56,4 +56,4 @@ Kill only what this run started, via the recorded PID file and the ephemeral fix
 Helpers are executable and shown here, not reverse-engineered:
 
 - `node .omp/skills/verify/helpers/doctor.mjs [--port 3891]` — readiness probe, exit `0` drivable, `2` NOT READY.
-- `node .omp/skills/verify/helpers/verify-report-check.mjs <report.json> [--threshold 96]` — validates `VerifyReport` shape, drift cap, no base64, token estimate, and prints the matching CLI exit code (`0`, `1`, or `2`). Exit `0` report self-consistent, `1` contradictions found.
+- `node .omp/skills/verify/helpers/verify-report-check.mjs <report.json> [--threshold 96]` — validates `VerifyReport` shape, drift cap, severity sort nudge, no base64, token estimate, and prints the matching CLI exit code (`0`, `1`, or `2`). Exit `0` report self-consistent, `1` contradictions found. It mirrors the Zod schema exactly (including `dfs < 70` forcing `FULL_REWRITE` and `DONE` pairing only with `NONE`); a differential test in `packages/cli/test/report-conformance.test.ts` pins that agreement.

@@ -2,6 +2,10 @@
 // Exhaustive interleaving checker for the FigSlice bridge session protocol
 // (FR-06, FR-07, RPC-CONTRACT sections 1, 4, 5). Plain node, zero deps.
 // Pass: all reachable states to --depth satisfy I1..I6. Each --mutate must fail.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 const args = process.argv.slice(2);
 let depth = 10;
 let mutate = null;
@@ -10,25 +14,65 @@ for (let i = 0; i < args.length; i++) {
   if (args[i] === '--mutate' && args[i + 1]) mutate = args[++i];
 }
 
-// Static config invariants (I1/I6a): checked against these constants today,
-// against packages/bridge/src/server.ts + manifest.json once M4 lands.
-const BIND_HOST = '127.0.0.1';
-const ALLOWED_DOMAINS = ['http://127.0.0.1:3891', 'ws://127.0.0.1:3891'];
-const TOKEN_COMPARE = 'timingSafeEqual';
+// Static config invariants (I1/I6a): read from the real files on every run.
+// If the code drifts from these shapes, the run fails. Update the model,
+// never the threshold. Unreadable files fail closed: never silently pass.
+
+function repoRoot() {
+  let dir = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 6; i++) {
+    if (existsSync(join(dir, 'packages/bridge/src/server.ts'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return null;
+}
+
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+const ROOT = repoRoot();
+let serverSrc = null;
+try {
+  serverSrc = ROOT ? readFileSync(join(ROOT, 'packages/bridge/src/server.ts'), 'utf8') : null;
+} catch {
+  serverSrc = null;
+}
+const manifest = ROOT ? readJson(join(ROOT, 'packages/plugin/manifest.json')) : null;
+const manifestDomains = manifest?.networkAccess?.allowedDomains ?? null;
+const hostFn = serverSrc?.match(/function loopbackHost[\s\S]*?\n\}/)?.[0] ?? null;
 
 const violations = [];
 function invariant(name, cond, detail) {
   if (!cond) violations.push(`${name}: ${detail}`);
 }
-invariant('I1-bind', BIND_HOST === '127.0.0.1', `server binds ${BIND_HOST}`);
+invariant('I1-files-readable', serverSrc !== null && manifestDomains !== null, 'cannot read server.ts or manifest.json; refusing to pass blind');
+invariant('I1-bind', typeof serverSrc === 'string' && /\.listen\(\s*[^,]+,\s*["']127\.0\.0\.1["']/.test(serverSrc), 'server must bind 127.0.0.1 explicitly in listen()');
+invariant(
+  'I1-host-allowlist',
+  typeof hostFn === 'string' && hostFn.includes('127.0.0.1') && hostFn.includes('localhost') && hostFn.includes('return false'),
+  'loopbackHost() must accept 127.0.0.1/localhost and reject everything else',
+);
+invariant(
+  'I1-origin',
+  typeof serverSrc === 'string' && serverSrc.includes('.figma.com') && serverSrc.includes('"null"'),
+  'origin gate must allow Figma sandbox (null / *.figma.com) and close the rest',
+);
 invariant(
   'I1-manifest',
-  ALLOWED_DOMAINS.length === 2 &&
-    ALLOWED_DOMAINS.includes('http://127.0.0.1:3891') &&
-    ALLOWED_DOMAINS.includes('ws://127.0.0.1:3891'),
-  `allowedDomains ${JSON.stringify(ALLOWED_DOMAINS)}`,
+  Array.isArray(manifestDomains) &&
+    manifestDomains.length === 2 &&
+    manifestDomains.includes('http://127.0.0.1:3891') &&
+    manifestDomains.includes('ws://127.0.0.1:3891'),
+  `manifest allowedDomains must be exactly the two loopback URLs, got ${JSON.stringify(manifestDomains)}`,
 );
-invariant('I6-token', TOKEN_COMPARE === 'timingSafeEqual', `bearer compare ${TOKEN_COMPARE}`);
+invariant('I6-token', typeof serverSrc === 'string' && serverSrc.includes('timingSafeEqual') && serverSrc.includes('given.length === want.length'), 'bearer compare must be length-checked timingSafeEqual');
 
 // Dynamic model. One tick = 5s heartbeat. Resume window 30s = 6 ticks. RPC timeout 60s = 12 ticks.
 function init() {

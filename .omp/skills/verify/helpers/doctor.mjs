@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Read-only readiness probe. Exit 0 drivable, 2 NOT READY.
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import net from 'node:net';
 import http from 'node:http';
@@ -74,8 +74,20 @@ function fetchHealth(p) {
 
 const open = await probePort(port);
 notes.push(open ? `port ${port} open` : `port ${port} closed`);
-const pidFile = path.join(root, '.figslice/.serve.pid');
-if (existsSync(pidFile)) notes.push('serve PID file present');
+const pidFile = process.env.FIGSLICE_PID_FILE ?? path.join(root, '.figslice/.serve.pid');
+if (existsSync(pidFile)) {
+  const raw = readFileSync(pidFile, 'utf8').trim();
+  const pid = Number(raw);
+  let alive = false;
+  try {
+    // Signal 0 probes liveness without touching the process.
+    alive = Number.isInteger(pid) && pid > 0 && process.kill(pid, 0) === undefined;
+  } catch {
+    alive = false;
+  }
+  if (alive) notes.push(`serve PID ${pid} alive (owns this checkout's bridge)`);
+  else problems.push(`stale serve PID file (pid '${raw}' dead); remove it before serving`);
+}
 if (open && existsSync(path.join(root, 'packages/bridge'))) {
   const h = await fetchHealth(port);
   if (h.error) problems.push(`bridge /health unreachable: ${h.error}`);

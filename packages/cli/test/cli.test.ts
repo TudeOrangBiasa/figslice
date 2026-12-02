@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -54,6 +54,18 @@ async function screenshot(htmlPath: string): Promise<Buffer> {
   } finally {
     await browser.close();
   }
+}
+function findProofHtml(dir: string): string | null {
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) {
+      const found = findProofHtml(full);
+      if (found !== null) return found;
+    } else if (entry === "proof.html") {
+      return full;
+    }
+  }
+  return null;
 }
 
 describe("figslice cli", () => {
@@ -136,6 +148,12 @@ describe("figslice cli", () => {
     expect(report.drifts.some((d) => d.property === "fontSize" && d.verdict === "DRIFT")).toBe(true);
     expect(report.drifts.some((d) => d.property === "backgroundColor" && d.verdict === "HARDCODED")).toBe(true);
     expect(bad.stdout.length / 4).toBeLessThan(2000);
+    const proofHtml = findProofHtml(join(outDir, "proof"));
+    expect(proofHtml).not.toBeNull();
+    const gallery = readFileSync(proofHtml as string, "utf8");
+    expect(gallery).toContain("data:image/png;base64,");
+    expect(gallery).toContain("ACTION_REQUIRED");
+    expect(gallery).toContain("fontSize");
 
     const missing = await runCli(
       ["verify", "--json", "--url", driftUrl, "--spec", outDir, "--selector", "#does-not-exist", "--port", port],

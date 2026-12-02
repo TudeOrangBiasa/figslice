@@ -78,12 +78,12 @@ function tables(): TokenTable[] {
 describe("Case A exact pipeline", () => {
   it("yields DONE with dfs at least 99 and a schema-valid report", async () => {
     const html = readFileSync(join(DIR, "pricing-card-exact.html"), "utf8");
-    const render = await captureAndExtract({ html }, { viewport: VIEWPORT, scale: 1 });
-    const visual = diffPngs(render.buffer, render.buffer);
+    // Two independent captures: a self-diff would make pixelDiffRatio 0 tautological.
+    const first = await captureAndExtract({ html }, { viewport: VIEWPORT, scale: 1 });
+    const second = await captureAndExtract({ html }, { viewport: VIEWPORT, scale: 1 });
+    const visual = diffPngs(first.buffer, second.buffer);
     expect(visual.pixelDiffRatio).toBe(0);
-    expect(visual.cropPairs).toEqual([]);
-
-    const styled = styleDiff(pricingSpec(), render.dom, tables());
+    const styled = styleDiff(pricingSpec(), first.dom, tables());
     expect(styled.drifts).toEqual([]);
 
     const s = score({

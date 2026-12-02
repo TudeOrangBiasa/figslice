@@ -13,7 +13,7 @@ After the agent writes the component, it runs verify against the local preview U
 
 ## Driving it with figslice CLI + Playwright
 
-Drive from M3 onward; full loop from M5. `figslice verify --url http://localhost:3000/pricing --selector "[data-testid='pricing-card']" --spec .figslice/current --json`. Golden pair from `docs/TEST-PLAN.md`: Case A exact page gives `DONE`, `dfs >= 99`, `pixelDiffRatio <= 0.005`, exit `0`. Case B drift page gives `ACTION_REQUIRED`, entries for `paddingTop` 24px vs 16px, `fontSize` 20px vs 16px, `backgroundColor` `HARDCODED` with `deltaE > 0`, heatmap plus at least one crop pair on disk, exit `1`. Repeat Case A twice: second capture gives `pixelDiffRatio === 0`. Validate every report with `verify-report-check.mjs` before patching.
+Drive from M3 onward; full loop from M5. `figslice verify --url http://localhost:3000/pricing --selector "[data-testid='pricing-card']" --spec .figslice/current --json`. Every run writes `.figslice/proof/<run-id>/` with the report, all PNGs, and `proof.html`; open `proof.html` for the human visual check. Golden pair from `docs/TEST-PLAN.md`: Case A exact page gives `DONE`, `dfs >= 99`, `pixelDiffRatio <= 0.005`, exit `0`. Case B drift page gives `ACTION_REQUIRED`, entries for `paddingTop` 24px vs 16px, `fontSize` 20px vs 16px, `backgroundColor` `HARDCODED` with `deltaE > 0`, heatmap plus at least one crop pair on disk, exit `1`. Repeat Case A twice: second capture gives `pixelDiffRatio === 0`. Validate every report with `verify-report-check.mjs` before patching.
 
 ## Gotchas
 

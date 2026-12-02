@@ -55,6 +55,9 @@ importers:
         specifier: ^12.1.0
         version: 12.1.0
     devDependencies:
+      '@figslice/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@types/ws':
         specifier: ^8.5.10
         version: 8.18.2

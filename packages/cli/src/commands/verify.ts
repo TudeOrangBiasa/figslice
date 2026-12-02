@@ -1,7 +1,8 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildTokenTables, createFigSlice, loadConfig } from "@figslice/sdk";
 import { log, printJson, setExit } from "../output.js";
+import { renderProofHtml } from "../proof-gallery.js";
 
 export type VerifyOptions = {
   url?: string;
@@ -15,7 +16,8 @@ export type VerifyOptions = {
 
 export async function verifyCommand(cwd: string, opts: VerifyOptions): Promise<void> {
   try {
-    if (opts.url === undefined) throw new Error("verify needs --url (local preview address).");
+    const pageUrl = opts.url;
+    if (pageUrl === undefined) throw new Error("verify needs --url (local preview address).");
     const config = await loadConfig(cwd);
     const threshold = opts.threshold ?? config.threshold ?? 96;
     const fs = await createFigSlice({ port: opts.port ?? config.port, token: opts.token });
@@ -25,7 +27,7 @@ export async function verifyCommand(cwd: string, opts: VerifyOptions): Promise<v
     await mkdir(join(proofDir, "crops"), { recursive: true });
     const cropPairs = await fs.verify({
       specDir: opts.spec,
-      url: opts.url,
+      url: pageUrl,
       selector: opts.selector,
       threshold,
       tokenTables: tables,
@@ -46,6 +48,11 @@ export async function verifyCommand(cwd: string, opts: VerifyOptions): Promise<v
         await writeFile(p, crop);
         pairs.push(p);
       }
+      const refBuf = await readFile(join(opts.spec, "ref.png"));
+      await writeFile(
+        join(proofDir, "proof.html"),
+        renderProofHtml(v.report, { ref: refBuf, impl: v.implPng, heatmap: v.heatmap, crops: v.crops }, { url: pageUrl, threshold, runId })
+      );
       return { ...v, cropPaths: pairs };
     });
     const withPaths = {

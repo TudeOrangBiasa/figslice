@@ -17,6 +17,7 @@
     "commander": "^12.1.0"
   },
   "devDependencies": {
+    "@figslice/protocol": "workspace:*",
     "@types/ws": "^8.5.10",
     "playwright": "^1.55.0",
     "ws": "^8.18.0"

@@ -44,6 +44,11 @@ const m = r.metrics ?? {};
 for (const k of ['ssim', 'pixelDiffRatio', 'colorDeltaEAvg', 'highSeverityDrifts']) {
   if (typeof m[k] !== 'number') fail.push(`bad metrics.${k}`);
 }
+// Ranges mirror reportMetricsSchema exactly: helper must never pass what the schema rejects.
+if (typeof m.ssim === 'number' && (m.ssim < 0 || m.ssim > 1)) fail.push(`bad metrics.ssim ${m.ssim}, want 0..1`);
+if (typeof m.pixelDiffRatio === 'number' && (m.pixelDiffRatio < 0 || m.pixelDiffRatio > 1)) fail.push(`bad metrics.pixelDiffRatio ${m.pixelDiffRatio}, want 0..1`);
+if (typeof m.colorDeltaEAvg === 'number' && m.colorDeltaEAvg < 0) fail.push(`bad metrics.colorDeltaEAvg ${m.colorDeltaEAvg}, want >= 0`);
+if (typeof m.highSeverityDrifts === 'number' && (!Number.isInteger(m.highSeverityDrifts) || m.highSeverityDrifts < 0)) fail.push(`bad metrics.highSeverityDrifts ${m.highSeverityDrifts}, want int >= 0`);
 if (!Array.isArray(r.drifts)) fail.push('drifts is not an array');
 else {
   if (r.drifts.length > 25) fail.push(`drifts capped at 25, got ${r.drifts.length}`);
@@ -52,11 +57,16 @@ else {
     for (const k of ['nodeName', 'selector', 'property', 'expected', 'actual', 'severity', 'verdict']) {
       if (!(k in d)) fail.push(`drifts[${i}] missing ${k}`);
     }
+    for (const k of ['nodeName', 'selector', 'property']) {
+      if (k in d && (typeof d[k] !== 'string' || d[k].length === 0)) fail.push(`drifts[${i}].${k} must be a non-empty string`);
+    }
+    if ('deltaE' in d && d.deltaE !== undefined && (typeof d.deltaE !== 'number' || d.deltaE < 0)) fail.push(`drifts[${i}].deltaE must be >= 0`);
     if (!['high', 'medium', 'low'].includes(d.severity)) fail.push(`drifts[${i}] bad severity`);
     if (!['PASS', 'DRIFT', 'HARDCODED', 'VARIANT', 'MISSING'].includes(d.verdict)) fail.push(`drifts[${i}] bad verdict`);
     if (i > 0) {
       const prev = r.drifts[i - 1];
-      if ((sevRank[d.severity] ?? 9) < (sevRank[prev.severity] ?? 9)) fail.push('drifts not sorted by severity desc');
+      // Order is a readability nudge, not validity: the schema does not require it.
+      if ((sevRank[d.severity] ?? 9) < (sevRank[prev.severity] ?? 9)) warn.push('drifts not sorted by severity desc');
     }
   });
 }
@@ -71,11 +81,14 @@ if (typeof r.dfs === 'number' && typeof high === 'number') {
   if (!expectDone && r.status !== 'ACTION_REQUIRED') {
     fail.push(`dfs ${r.dfs} with high=${high} must be ACTION_REQUIRED at threshold ${threshold}`);
   }
-  if (r.dfs < 70 && r.strategy === 'SURGICAL_PATCH' && r.status === 'ACTION_REQUIRED') {
-    warn.push('dfs<70 usually FULL_REWRITE; SURGICAL_PATCH allowed only with justification');
+  // Schema parity: dfs below 70 must use FULL_REWRITE, no justification hatch.
+  // (verifyReportSchema rejects SURGICAL_PATCH there unconditionally.)
+  if (r.dfs < 70 && r.strategy !== 'FULL_REWRITE') {
+    fail.push(`dfs ${r.dfs} below 70 must use strategy FULL_REWRITE`);
   }
-  if (r.dfs < 70 && !['FULL_REWRITE', 'SURGICAL_PATCH'].includes(r.strategy)) {
-    fail.push('dfs<70 must be FULL_REWRITE or justified SURGICAL_PATCH');
+  // Schema parity: DONE pairs with NONE in both directions.
+  if ((r.strategy === 'NONE') !== (r.status === 'DONE')) {
+    fail.push(`status ${r.status} with strategy ${r.strategy} breaks DONE ⟺ NONE`);
   }
   if (r.dfs >= 70 && r.dfs < threshold && r.strategy === 'FULL_REWRITE' && r.status === 'ACTION_REQUIRED') {
     warn.push('mid-range dfs with FULL_REWRITE: confirm rewrite is cheaper than patch');
@@ -94,9 +107,12 @@ for (const k of ['refPng', 'implPng', 'heatmapPng']) {
   else if (requireArtifacts && !existsSync(art[k])) fail.push(`artifact missing on disk: ${art[k]}`);
 }
 if (!Array.isArray(art.cropPairs)) fail.push('artifacts.cropPairs is not an array');
-else if (requireArtifacts) {
-  for (const p of art.cropPairs) {
-    if (typeof p !== 'string' || !existsSync(p)) fail.push(`crop pair missing on disk: ${p}`);
+else {
+  if (art.cropPairs.length > 5) fail.push(`cropPairs capped at 5, got ${art.cropPairs.length}`);
+  if (requireArtifacts) {
+    for (const p of art.cropPairs) {
+      if (typeof p !== 'string' || !existsSync(p)) fail.push(`crop pair missing on disk: ${p}`);
+    }
   }
 }
 
