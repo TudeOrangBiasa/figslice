@@ -66,6 +66,10 @@ importers:
         version: 8.23.1
 
   packages/plugin:
+    dependencies:
+      '@figslice/protocol':
+        specifier: workspace:*
+        version: link:../protocol
     devDependencies:
       '@figma/plugin-typings':
         specifier: ^1.143.0

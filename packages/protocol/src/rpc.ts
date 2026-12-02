@@ -121,7 +121,9 @@ export const extractSelectionResultSchema = z.object({
     z.object({
       assetKey: z.string().min(1),
       mime: z.string().min(1),
-      base64: z.string().min(1),
+      // Empty when the asset is pending (see pendingAssetIds): the bytes
+      // arrive through sequential exportNodeAsset calls instead.
+      base64: z.string(),
       sha256: z.string().min(1)
     })
   ),

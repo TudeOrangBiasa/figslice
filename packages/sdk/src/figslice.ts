@@ -84,17 +84,21 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
   if (opts.tokenTables !== undefined) attachTokens(root, opts.tokenTables);
 
   const inlineByKey = new Map(parsed.assets.map((a) => [a.assetKey, a]));
-  const pendingIds = parsed.pendingAssetIds ?? [];
+  const pending = new Set(parsed.pendingAssetIds ?? []);
   const fetched: AssetInput[] = [];
   for (const node of collectAssetNodes(root)) {
-    const inline = inlineByKey.get(node.id);
-    if (inline !== undefined) {
-      fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: inline.base64 });
-    } else if (pendingIds.includes(node.id)) {
+    // Pending wins even when an inline stub is present: a stripped base64
+    // field would otherwise decode to an empty file on disk.
+    if (pending.has(node.id)) {
       const got = exportNodeAssetResultSchema.parse(
         await client.call("exportNodeAsset", { nodeId: node.id, format: "SVG" })
       );
       fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: got.base64 });
+      continue;
+    }
+    const inline = inlineByKey.get(node.id);
+    if (inline !== undefined && inline.base64 !== "") {
+      fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: inline.base64 });
     }
   }
   const deduped = dedupeAssets(fetched);

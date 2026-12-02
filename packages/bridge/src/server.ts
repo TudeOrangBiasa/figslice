@@ -285,12 +285,23 @@ export class Bridge {
   private trySend(reqId: string): void {
     const entry = this.pending.get(reqId);
     if (entry === undefined || !this.pluginConnected || this.plugin === null) return;
-    this.plugin.send(JSON.stringify(entry.req));
+    try {
+      this.plugin.send(JSON.stringify(entry.req));
+    } catch {
+      // The socket died between the connected check and the write.
+      // Treat it as a disconnect; the resume window keeps the call alive.
+      this.markDisconnected();
+    }
   }
 
   private tick(): void {
     if (this.pluginConnected && this.plugin !== null) {
-      this.plugin.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+      try {
+        this.plugin.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+      } catch {
+        this.markDisconnected();
+        return;
+      }
       this.missedPongs += 1;
       if (this.missedPongs >= 3) {
         this.plugin.terminate();
