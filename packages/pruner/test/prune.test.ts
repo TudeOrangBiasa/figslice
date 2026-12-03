@@ -63,6 +63,29 @@ describe("pricing-card golden fixture", () => {
   });
 });
 
+describe("image fills", () => {
+  it("marks a node with an image fill as an image and collects a png asset", () => {
+    const root: RawNode = {
+      id: "1:1",
+      name: "Root",
+      type: "FRAME",
+      absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
+      children: [
+        {
+          id: "1:2",
+          name: "Hero",
+          type: "RECTANGLE",
+          hasImageFill: true,
+          absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 }
+        }
+      ]
+    };
+    const pruned = pruneTree(root);
+    expect(pruned.children?.[0]?.role).toBe("image");
+    expect(collectAssetNodes(pruned)).toEqual([{ id: "1:2", name: "Hero", ext: "png", role: "image" }]);
+  });
+});
+
 describe("occlusion", () => {
   it("drops a node fully covered by an opaque later sibling", () => {
     const root: RawNode = {

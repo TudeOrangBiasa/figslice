@@ -102,6 +102,30 @@ describe("sdk", () => {
     expect(title?.tokens["color"]).toBe("var(--ink)");
   });
 
+  it("refetches an oversized ref PNG through pendingRef", async () => {
+    const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+    const { port, token } = await startFakeBridge((m) => {
+      if (m.method === "exportNodeAsset") {
+        return { assetKey: "10:1", mime: "image/png", base64: png.toString("base64"), sha256: "c".repeat(64) };
+      }
+      if (m.method !== "extractSelection") return undefined;
+      return {
+        frameId: "10:1",
+        frameName: "PricingCard",
+        viewport: { width: 320, height: 220 },
+        scale: 1,
+        rawTree: pricingRaw,
+        refPngBase64: "",
+        pendingRef: true,
+        assets: []
+      };
+    });
+    const outDir = mkdtempSync(join(tmpdir(), "figslice-sdk-pending-ref-"));
+    const fs = await createFigSlice({ port, token });
+    const out = await fs.extractSelection({ outDir, scale: 1 });
+    expect(readFileSync(out.refPath)).toEqual(png);
+  });
+
   it("verifies a drifted render against an exact ref", async () => {
     const ref = await captureAndExtract(
       { html: EXACT_HTML },
