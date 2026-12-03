@@ -64,6 +64,13 @@ describe("plugin bundle in a Figma-shaped sandbox", () => {
       expect(bytes.length).toBeGreaterThan(0);
       expect(createHash("sha256").update(bytes).digest("hex")).toBe(asset.sha256);
     }
+    // A container with an image fill is not a raster asset: its text child must
+    // survive instead of being baked into a PNG.
+    expect(parsed.assets.some((a) => a.assetKey === "card1")).toBe(false);
+    // The icon container stays one asset even with a hidden text sibling, which
+    // is the child set the pruner also sees.
+    expect(parsed.assets.filter((a) => a.assetKey === "g1")).toHaveLength(1);
+
     // The ref PNG stayed inline and still decodes to the PNG magic bytes.
     const ref = Buffer.from(parsed.refPngBase64, "base64");
     expect([...ref.subarray(0, 4)]).toEqual([137, 80, 78, 71]);

@@ -100,6 +100,49 @@ describe("svg leaves", () => {
   });
 });
 
+describe("icon selection roots", () => {
+  it("collapses a selected component of vectors at the root", () => {
+    const root: RawNode = {
+      id: "2:1",
+      name: "StarIcon",
+      type: "COMPONENT",
+      absoluteBoundingBox: { x: 10, y: 10, width: 24, height: 24 },
+      children: [
+        { id: "2:2", name: "PathA", type: "VECTOR", absoluteBoundingBox: { x: 10, y: 10, width: 12, height: 24 } },
+        { id: "2:3", name: "PathB", type: "VECTOR", absoluteBoundingBox: { x: 22, y: 10, width: 12, height: 24 } }
+      ]
+    };
+    const pruned = pruneTree(root);
+    expect(pruned.id).toBe("2:1");
+    expect(pruned.role).toBe("svg");
+    expect(pruned.children).toBeUndefined();
+    expect(collectAssetNodes(pruned)).toEqual([{ id: "2:1", name: "StarIcon", ext: "svg", role: "svg" }]);
+  });
+
+  it("keeps a container with an image fill structural and exports no raster", () => {
+    const root: RawNode = {
+      id: "3:1",
+      name: "Hero",
+      type: "FRAME",
+      hasImageFill: true,
+      absoluteBoundingBox: { x: 0, y: 0, width: 320, height: 200 },
+      children: [
+        {
+          id: "3:2",
+          name: "Headline",
+          type: "TEXT",
+          characters: "Ship it",
+          absoluteBoundingBox: { x: 16, y: 16, width: 200, height: 32 }
+        }
+      ]
+    };
+    const pruned = pruneTree(root);
+    expect(pruned.role).toBe("container");
+    expect(pruned.children).toHaveLength(1);
+    expect(collectAssetNodes(pruned)).toEqual([]);
+  });
+});
+
 describe("image fills", () => {
   it("marks a node with an image fill as an image and collects a png asset", () => {
     const root: RawNode = {

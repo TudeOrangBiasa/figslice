@@ -46,7 +46,14 @@ const icon = node({
   absoluteBoundingBox: { x: 8, y: 8, width: 32, height: 16 },
   children: [
     node({ id: "v1", _name: "Path1", type: "VECTOR", absoluteBoundingBox: { x: 8, y: 8, width: 16, height: 16 } }),
-    node({ id: "v2", _name: "Path2", type: "VECTOR", absoluteBoundingBox: { x: 24, y: 8, width: 16, height: 16 } })
+    node({ id: "v2", _name: "Path2", type: "VECTOR", absoluteBoundingBox: { x: 24, y: 8, width: 16, height: 16 } }),
+    node({
+      id: "v3",
+      _name: "HiddenLabel",
+      type: "TEXT",
+      visible: false,
+      absoluteBoundingBox: { x: 8, y: 8, width: 1, height: 1 }
+    })
   ]
 });
 icon.getCSSAsync = async () => ({});
@@ -72,6 +79,26 @@ const image = node({
 image.getCSSAsync = async () => ({});
 image.exportAsync = async () => bigPng(64);
 
+const photoCard = node({
+  id: "card1",
+  _name: "PhotoCard",
+  type: "FRAME",
+  width: 200,
+  height: 120,
+  absoluteBoundingBox: { x: 140, y: 40, width: 200, height: 120 },
+  fills: [{ type: "IMAGE", visible: true }],
+  children: [
+    node({
+      id: "card1text",
+      _name: "Caption",
+      type: "TEXT",
+      absoluteBoundingBox: { x: 148, y: 48, width: 100, height: 20 }
+    })
+  ]
+});
+photoCard.getCSSAsync = async () => ({});
+photoCard.exportAsync = async () => bigPng(16);
+
 const broken = node({
   id: "b1",
   _name: "Broken",
@@ -96,7 +123,7 @@ const root = node({
   paddingRight: 0,
   paddingBottom: 0,
   paddingLeft: 0,
-  children: [icon, image, broken]
+  children: [icon, image, broken, photoCard]
 });
 root.getCSSAsync = async () => ({ background: "#ffffff" });
 root.exportAsync = async (opts) => (opts.format === "SVG" ? new TextEncoderless().encode("<svg/>") : refBytes);

@@ -36,7 +36,8 @@ function collectExportables(root: SceneNode): Exportable[] {
   const out: Exportable[] = [];
   const walk = (node: SceneNode) => {
     const kids = "children" in node ? (node.children as readonly SceneNode[]) : undefined;
-    if (isIconContainer(node) && isExportable(node)) {
+    const visibleKids = kids?.filter((k) => k.visible !== false && (k.opacity ?? 1) > 0);
+    if (isIconContainer({ type: node.type, children: visibleKids }) && isExportable(node)) {
       out.push({ node, role: "svg" });
       return;
     }
@@ -44,7 +45,15 @@ function collectExportables(root: SceneNode): Exportable[] {
       out.push({ node, role: "svg" });
       return;
     }
-    if ("fills" in node && hasVisibleImageFill(node.fills) && isExportable(node)) {
+    // Only a leaf image is a raster asset; a container with an image fill keeps
+    // its children, so exporting the whole frame would bake text into pixels.
+    if (
+      node.type !== "TEXT" &&
+      (kids?.length ?? 0) === 0 &&
+      "fills" in node &&
+      hasVisibleImageFill(node.fills) &&
+      isExportable(node)
+    ) {
       out.push({ node, role: "image" });
     }
     if (kids !== undefined) for (const kid of kids) walk(kid);

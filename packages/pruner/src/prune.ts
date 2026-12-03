@@ -55,7 +55,9 @@ function hasOpaqueFill(node: RawNode): boolean {
 function toRole(node: RawNode): PrunedNode["role"] {
   if (node.type === "TEXT") return "text";
   if (isIconNodeType(node.type)) return "svg";
-  if (node.type === "IMAGE" || node.hasImageFill === true) return "image";
+  // Only leaf image fills are rasters. A container with an image fill keeps its
+  // children: baking them into one PNG would erase text and tokens.
+  if ((node.type === "IMAGE" || node.hasImageFill === true) && (node.children?.length ?? 0) === 0) return "image";
   if (CONTAINER_TYPES[node.type] === true) return "container";
   return "shape";
 }
@@ -64,7 +66,7 @@ function toRole(node: RawNode): PrunedNode["role"] {
 function isFlattenable(node: RawNode): boolean {
   if (CONTAINER_TYPES[node.type] !== true) return false;
   if ((node.children?.length ?? 0) !== 1) return false;
-  if (node.characters !== undefined || node.assetHash !== undefined) return false;
+  if (node.characters !== undefined || node.assetHash !== undefined || node.hasImageFill === true) return false;
   return Object.keys(node.css ?? {}).length === 0;
 }
 
@@ -98,9 +100,10 @@ function convert(node: RawNode, ox: number, oy: number): PrunedNode | null {
     tokens: {}
   };
   if (node.characters !== undefined) pruned.text = node.characters;
-  // An svg node is atomic: the plugin exports one asset for it, so its vector
+  // Raster nodes are atomic: the plugin exports one asset for the subtree, so
   // children must not appear in the spec asking for assets that do not exist.
-  const kids = pruned.role === "svg" ? [] : convertChildren(node, ox, oy);
+  const atomic = pruned.role === "svg" || pruned.role === "image";
+  const kids = atomic ? [] : convertChildren(node, ox, oy);
   if (kids.length > 0) pruned.children = kids;
   return pruned;
 }
@@ -126,9 +129,13 @@ function convertChildren(node: RawNode, ox: number, oy: number): PrunedNode[] {
 
 /** Prune a raw plugin tree into a root-relative compact PrunedNode. */
 export function pruneTree(root: RawNode): PrunedNode {
-  const ox = root.absoluteBoundingBox?.x ?? 0;
-  const oy = root.absoluteBoundingBox?.y ?? 0;
-  const pruned = convert(root, ox, oy);
+  // A selected icon (group/component of vectors) must collapse at the root too,
+  // or its asset key diverges from the ids the spec asks for.
+  const [collapsed] = collapseIconContainers([root]);
+  const node = collapsed ?? root;
+  const ox = node.absoluteBoundingBox?.x ?? 0;
+  const oy = node.absoluteBoundingBox?.y ?? 0;
+  const pruned = convert(node, ox, oy);
   if (pruned === null) throw new Error("pruneTree: root node is not visible");
   return pruned;
 }
