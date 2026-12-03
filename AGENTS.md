@@ -46,7 +46,7 @@ pnpm --filter @figslice/<package> build
 
 ## 4. Milestone Execution Discipline
 
-- Execute `docs/SRS.md` milestones **strictly in order (`M1` → `M2` → `M3` → `M4` → `M5` → `M6`)**.
+- Execute `docs/SRS.md` milestones **strictly in order (`M1` → `M2` → `M3` → `M4` → `M5` → `M6` → `M7`)**. `M7` adds authoring ops behind the same 2-tool MCP surface; never turn them into per-operation MCP tools.
 - Never mark a milestone done until its exact verification gate passes locally with zero skipped tests.
 - Never weaken assertions, loosen `DFS` thresholds, or disable TypeScript strict checks to make a failing test pass.
 - Keep `pnpm test` 100% offline using `fixtures/` (no live Figma Desktop or external network calls in automated tests).

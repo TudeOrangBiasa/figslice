@@ -63,6 +63,7 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 | `preflightAudit` | SDK → Bridge → Plugin | `{}` | `{ clean: boolean, issues: Array<{ nodeId, nodeName, rule: 'NO_AUTO_LAYOUT' \| 'GENERIC_NAME' \| 'OVERLAPPING_SIBLINGS', suggestion }> }` |
 | `preflightFix` | SDK → Bridge → Plugin | `{ nodeIds?: string[] }` | Applies safe Auto Layout wrapping in 1 undo step (`figma.commitUndo()`); returns `{ fixedCount, skippedIds }` |
 | `extractSelection` | SDK → Bridge → Plugin | `{ scale: 1 \| 2, includeAssets: boolean, maxNodes?: number }` | `{ frameId, frameName, viewport, scale, rawTree, refPngBase64, refSha256, assets: Array<{ assetKey, role: 'svg' \| 'image', mime, base64, sha256 }>, pendingAssetIds?, pendingRef?, cssFailures? }` |
+| `applyEdit` | SDK → Bridge → Plugin | `{ ops: Array<Create \| Update \| Move \| Resize \| Delete> }` | `{ createdIds, updatedIds, deletedIds }`. One batch, one `figma.commitUndo()`; partial progress is committed on failure. |
 | `exportNodeAsset` | SDK → Bridge → Plugin | `{ nodeId: string, format: 'SVG' \| 'PNG', scale?: 1 \| 2, offset?: number, maxBytes?: number }` | `{ assetKey, mime, base64, sha256, nextOffset? }`. `sha256` always covers the full asset; `nextOffset` means another chunk follows. |
 
 ## 4. Large Binary Payload Handling

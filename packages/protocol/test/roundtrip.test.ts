@@ -10,6 +10,8 @@ import {
   pluginMessageSchema,
   preflightAuditResultSchema,
   preflightFixResultSchema,
+  applyEditParamsSchema,
+  applyEditResultSchema,
   prunedDesignSpecSchema,
   rpcRequestSchema,
   serializedNodeSchema,
@@ -106,7 +108,19 @@ describe("rpc schemas", () => {
       { method: "preflightAudit", params: {} },
       { method: "preflightFix", params: { nodeIds: ["1:2"] } },
       { method: "extractSelection", params: { scale: 2, includeAssets: false } },
-      { method: "exportNodeAsset", params: { nodeId: "10:5", format: "SVG" } }
+      { method: "exportNodeAsset", params: { nodeId: "10:5", format: "SVG" } },
+      {
+        method: "applyEdit",
+        params: {
+          ops: [
+            { op: "create", kind: "RECTANGLE", x: 0, y: 0, width: 10, height: 10 },
+            { op: "update", nodeId: "1:2", name: "Renamed" },
+            { op: "move", nodeIds: ["1:2"], dx: 2, dy: 3 },
+            { op: "resize", nodeId: "1:2", width: 20, height: 30 },
+            { op: "delete", nodeIds: ["1:2"] }
+          ]
+        }
+      }
     ];
     for (const c of cases) {
       expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
@@ -253,6 +267,19 @@ describe("rpc schemas", () => {
         sha256: "a".repeat(64),
         nextOffset: 5
       }).success
+    ).toBe(true);
+  });
+});
+
+describe("applyEdit schema", () => {
+  it("rejects an empty batch and an unknown op", () => {
+    expect(applyEditParamsSchema.safeParse({ ops: [] }).success).toBe(false);
+    expect(applyEditParamsSchema.safeParse({ ops: [{ op: "paint" }] }).success).toBe(false);
+  });
+
+  it("parses the result envelope", () => {
+    expect(
+      applyEditResultSchema.safeParse({ createdIds: ["1:2"], updatedIds: [], deletedIds: ["1:3"] }).success
     ).toBe(true);
   });
 });

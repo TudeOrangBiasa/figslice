@@ -13,6 +13,12 @@ All automated tests MUST run **100% offline** via `pnpm test` (Vitest) without r
 | `@figslice/plugin` | Build + Sandbox Harness | `esbuild` IIFE build succeeds, output has zero `import`/`export` statements, `manifest.json` contains ONLY loopback domains, and the built bundle runs `extractSelection` in a Node child process with `btoa`, `crypto`, `TextEncoder`, and `Buffer` deleted, using nodes whose `name` is a prototype getter. The harness asserts a decodable `ref.png`, SVG and PNG assets keyed by node id with matching SHA-256, `pendingRef` on an oversized frame, chunked `exportNodeAsset` reassembly, workspace validation of the wire tree, and no `undefined` node names. Mocked unit tests alone do not satisfy this gate. | 
 | `@figslice/cli` | E2E (Subprocess) | Exit codes `0` (pass), `1` (drift/preflight issue), `2` (error/missing selector); `--json` stdout parses cleanly via `JSON.parse()` with zero stray log lines; `VerifyReport` JSON token count `< 2,000`. | 
 
+## 1b. Authoring (`applyEdit`)
+
+- Unit: every op (`create`, `update`, `move`, `resize`, `delete`) against a mock PluginAPI, one `commitUndo` per call, partial batch committed on failure.
+- Unit: protocol rejects an empty batch and an unknown op.
+- Live: `figslice` SDK `applyEdit` against the real plugin creates a frame, moves and resizes it, then deletes it, all undoable as one step per call.
+
 ## 2. Golden Fixture 1: Pruner (`fixtures/figma/pricing-card.raw.json`)
 
 Agents MUST create this minimal raw Figma tree fixture in Milestone `M2` to test `packages/pruner`:

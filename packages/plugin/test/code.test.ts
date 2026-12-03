@@ -1,16 +1,79 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { extractSelectionResultSchema, rpcResponseSchema } from "@figslice/protocol";
+import { applyEditResultSchema, extractSelectionResultSchema, rpcResponseSchema } from "@figslice/protocol";
 
 type Posted = { reqId: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
 type UiRequest = {
   reqId: string;
-  method: "ping" | "getSelectionMeta" | "preflightAudit" | "preflightFix" | "extractSelection" | "exportNodeAsset";
+  method:
+    | "ping"
+    | "getSelectionMeta"
+    | "preflightAudit"
+    | "preflightFix"
+    | "extractSelection"
+    | "exportNodeAsset"
+    | "applyEdit";
   params: Record<string, unknown>;
 };
 
 const posted: Posted[] = [];
 let selection: unknown[] = [];
+let commitCount = 0;
 const byId = new Map<string, unknown>();
+const createdNodes: MockSceneNode[] = [];
+const removedIds: string[] = [];
+
+type MockSceneNode = {
+  id: string;
+  name: string;
+  type: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  visible: boolean;
+  opacity: number;
+  fills: unknown[];
+  cornerRadius: number;
+  characters: string;
+  fontSize: number;
+  fontName: { family: string; style: string };
+  resize(width: number, height: number): void;
+  remove(): void;
+  appendChild(): void;
+};
+
+let createdSeq = 0;
+function sceneNode(type: string): MockSceneNode {
+  const node: MockSceneNode = {
+    id: `90:${createdSeq++}`,
+    name: type,
+    type,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 100,
+    visible: true,
+    opacity: 1,
+    fills: [],
+    cornerRadius: 0,
+    characters: "",
+    fontSize: 12,
+    fontName: { family: "Inter", style: "Regular" },
+    resize(width: number, height: number): void {
+      node.width = width;
+      node.height = height;
+    },
+    remove(): void {
+      removedIds.push(node.id);
+    },
+    appendChild(): void {
+      /* parent owns the child in Figma */
+    }
+  };
+  createdNodes.push(node);
+  byId.set(node.id, node);
+  return node;
+}
 
 /** Minimal runtime stand-in for the Figma PluginAPI surface code.ts touches. */
 const figmaMock = {
@@ -19,7 +82,10 @@ const figmaMock = {
     get selection(): unknown[] {
       return selection;
     },
-    name: "Pricing"
+    name: "Pricing",
+    appendChild: (): void => {
+      /* page accepts children */
+    }
   },
   // documentAccess "dynamic-page" makes the sync lookup throw in Figma.
   getNodeById: (): never => {
@@ -27,7 +93,14 @@ const figmaMock = {
   },
   getNodeByIdAsync: async (id: string): Promise<unknown> => byId.get(id) ?? null,
   commitUndo: (): void => {
-    /* one undo step */
+    commitCount += 1;
+  },
+  createFrame: (): MockSceneNode => sceneNode("FRAME"),
+  createRectangle: (): MockSceneNode => sceneNode("RECTANGLE"),
+  createEllipse: (): MockSceneNode => sceneNode("ELLIPSE"),
+  createText: (): MockSceneNode => sceneNode("TEXT"),
+  loadFontAsync: async (): Promise<void> => {
+    /* every font is available in the mock */
   },
   ui: {
     onmessage: undefined as ((msg: UiRequest) => Promise<void>) | undefined,
@@ -177,6 +250,50 @@ describe("code.ts rpc", () => {
     const framed = rpcResponseSchema.parse(await rpc("extractSelection", {}));
     expect(framed.ok).toBe(false);
     if (!framed.ok) expect(framed.error.code).toBe("NODE_TOO_LARGE");
+  });
+
+  it("applies authoring edits in one undo step per call", async () => {
+    const before = commitCount;
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", {
+        ops: [
+          {
+            op: "create",
+            kind: "RECTANGLE",
+            name: "Box",
+            x: 10,
+            y: 20,
+            width: 30,
+            height: 40,
+            cornerRadius: 4,
+            fills: [{ type: "SOLID", color: { r: 1, g: 0, b: 0 } }]
+          }
+        ]
+      })
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error("expected ok");
+    const createdResult = applyEditResultSchema.parse(created.result);
+    const id = createdResult.createdIds[0];
+    if (id === undefined) throw new Error("no created id");
+    const node = byId.get(id) as MockSceneNode;
+    expect(node).toMatchObject({ name: "Box", x: 10, y: 20, width: 30, height: 40, cornerRadius: 4 });
+    expect(node.fills).toEqual([{ type: "SOLID", color: { r: 1, g: 0, b: 0 }, opacity: 1 }]);
+
+    const edited = rpcResponseSchema.parse(
+      await rpc("applyEdit", {
+        ops: [
+          { op: "update", nodeId: id, name: "Renamed", x: 5 },
+          { op: "move", nodeIds: [id], dx: 2, dy: 3 },
+          { op: "resize", nodeId: id, width: 50, height: 60 },
+          { op: "delete", nodeIds: [id] }
+        ]
+      })
+    );
+    expect(edited.ok).toBe(true);
+    expect(node).toMatchObject({ name: "Renamed", x: 7, y: 23, width: 50, height: 60 });
+    expect(removedIds).toContain(id);
+    expect(commitCount).toBe(before + 2);
   });
 
   it("validates exportNodeAsset format and node", async () => {

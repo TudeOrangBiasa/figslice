@@ -21,10 +21,11 @@ const INSPECT_SDK = {
   description: "Describe the FigSlice Code-Mode TypeScript SDK: functions, options, and one extract-to-verify example.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   surface: {
-    createFigSlice: "(options?: { port?: number; token?: string }) => { client, preflight, preflightFix, extractSelection, verify }",
+    createFigSlice: "(options?: { port?: number; token?: string }) => { client, preflight, preflightFix, extractSelection, applyEdit, verify }",
     preflight: "() => { clean, issues: [{ nodeId, nodeName, rule, suggestion }] }",
     "preflightFix?": "(nodeIds?: string[]) => { fixedCount, skippedIds }",
     extractSelection: "(opts: { outDir, scale?: 1|2, includeAssets?, tokenTables? }) => { specPath, refPath, assetPaths, root, cssFailures }",
+    applyEdit: "(ops: Array<{ op: 'create'|'update'|'move'|'resize'|'delete', ... }>) => { createdIds, updatedIds, deletedIds }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
     example: [

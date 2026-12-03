@@ -6,7 +6,8 @@ export const rpcMethodSchema = z.enum([
   "preflightAudit",
   "preflightFix",
   "extractSelection",
-  "exportNodeAsset"
+  "exportNodeAsset",
+  "applyEdit"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -33,6 +34,90 @@ const exportNodeAssetParamsSchema = z.object({
   maxBytes: z.number().int().positive().optional()
 });
 
+export const rgbaSchema = z.object({
+  r: z.number().min(0).max(1),
+  g: z.number().min(0).max(1),
+  b: z.number().min(0).max(1),
+  a: z.number().min(0).max(1).optional()
+});
+export type Rgba = z.infer<typeof rgbaSchema>;
+
+const solidPaintSchema = z.object({
+  type: z.literal("SOLID"),
+  color: rgbaSchema,
+  opacity: z.number().min(0).max(1).optional()
+});
+
+const createNodeOpSchema = z.object({
+  op: z.literal("create"),
+  kind: z.enum(["FRAME", "RECTANGLE", "ELLIPSE", "TEXT"]),
+  parentId: z.string().min(1).optional(),
+  name: z.string().min(1).optional(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  fills: z.array(solidPaintSchema).optional(),
+  cornerRadius: z.number().nonnegative().optional(),
+  characters: z.string().optional(),
+  fontSize: z.number().positive().optional()
+});
+
+const updateNodeOpSchema = z.object({
+  op: z.literal("update"),
+  nodeId: z.string().min(1),
+  name: z.string().min(1).optional(),
+  x: z.number().optional(),
+  y: z.number().optional(),
+  width: z.number().positive().optional(),
+  height: z.number().positive().optional(),
+  opacity: z.number().min(0).max(1).optional(),
+  visible: z.boolean().optional(),
+  cornerRadius: z.number().nonnegative().optional(),
+  fills: z.array(solidPaintSchema).optional()
+});
+
+const deleteNodesOpSchema = z.object({
+  op: z.literal("delete"),
+  nodeIds: z.array(z.string().min(1)).min(1)
+});
+
+const moveNodesOpSchema = z.object({
+  op: z.literal("move"),
+  nodeIds: z.array(z.string().min(1)).min(1),
+  dx: z.number(),
+  dy: z.number()
+});
+
+const resizeNodeOpSchema = z.object({
+  op: z.literal("resize"),
+  nodeId: z.string().min(1),
+  width: z.number().positive(),
+  height: z.number().positive()
+});
+
+export const editOpSchema = z.discriminatedUnion("op", [
+  createNodeOpSchema,
+  updateNodeOpSchema,
+  deleteNodesOpSchema,
+  moveNodesOpSchema,
+  resizeNodeOpSchema
+]);
+export type EditOp = z.infer<typeof editOpSchema>;
+
+export const applyEditParamsSchema = z.object({
+  // One undo step per call; cap so a single frame stays under the WS limit.
+  ops: z.array(editOpSchema).min(1).max(200)
+});
+export type ApplyEditParams = z.infer<typeof applyEditParamsSchema>;
+
+export const applyEditResultSchema = z.object({
+  createdIds: z.array(z.string().min(1)),
+  updatedIds: z.array(z.string().min(1)),
+  deletedIds: z.array(z.string().min(1))
+});
+export type ApplyEditResult = z.infer<typeof applyEditResultSchema>;
+
 function requestVariant<M extends RpcMethod, P extends z.ZodTypeAny>(method: M, params: P) {
   return z.object({ reqId: reqIdSchema, method: z.literal(method), params });
 }
@@ -43,7 +128,8 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("preflightAudit", preflightAuditParamsSchema),
   requestVariant("preflightFix", preflightFixParamsSchema),
   requestVariant("extractSelection", extractSelectionParamsSchema),
-  requestVariant("exportNodeAsset", exportNodeAssetParamsSchema)
+  requestVariant("exportNodeAsset", exportNodeAssetParamsSchema),
+  requestVariant("applyEdit", applyEditParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

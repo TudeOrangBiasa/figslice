@@ -40,6 +40,8 @@
 | **FR-14** | **Perceptual Color ΔE2000 & Drift Verdicts:** Color differences MUST be measured using CIEDE2000 (`ΔE2000`). Each property comparison MUST be classified as `PASS` (exact or `ΔE < 1.0` / `±1px` subpixel tolerance), `DRIFT` (wrong repo token), `HARDCODED` (literal value not in token map), `VARIANT` (state mismatch), or `MISSING` (unmatched required node). | Unit tests verify `ΔE2000` matches reference CIEDE2000 test pairs within `±0.01`, and all 5 verdicts trigger correctly on synthetic fixtures. |
 | **FR-15** | **Design Fidelity Score (DFS) & Patch Strategy:** Compute `DFS (0–100)` combining SSIM (`40%`), pixelmatch inverse (`25%`), computed-style pass rate (`25%`), and color ΔE2000 score (`10%`). Set `strategy: "FULL_REWRITE"` if `DFS < 70`, `"SURGICAL_PATCH"` if `70 <= DFS < threshold`, and `"NONE"` (`status: "DONE"`) if `DFS >= threshold` AND `highSeverityDrifts === 0`. | Unit tests validate score boundaries, `DONE` vs `ACTION_REQUIRED`, and exact strategy transitions. |
 
+| **FR-19** | **Typed Authoring Ops (`applyEdit`):** SDK MUST expose one batched mutation RPC for `create` (frame/rectangle/ellipse/text), `update` (name, box, opacity, visibility, corner radius, solid fills), `move`, `resize`, and `delete`, applied in a single Figma undo step. | Unit tests assert each op against a mock PluginAPI, one `commitUndo` per call, and `applyEditParamsSchema` validation of the request. |
+
 ### 1.5 Code-Mode SDK, CLI & Agent Skill (`packages/sdk`, `packages/cli`, `skills/`)
 
 | ID | Requirement | Verifiable Acceptance Criteria |
@@ -85,3 +87,7 @@ AI coding agents executing this repository MUST follow milestones `M1` through `
 ### Milestone M6: Optional 2-Tool Code-Mode MCP Wrapper & Release Prep
 - **Tasks:** Add optional `figslice mcp` command exposing only 2 Code-Mode tools (`inspect_sdk`, `run_script`) for MCP-only clients without shell access; write `README.md` with MIT attributions to Figwright, imugi, uiMatch, figma-design-skills, and sunnysideFigma-Context-MCP.
 - **Gate:** Full monorepo `pnpm build && pnpm typecheck && pnpm test` passes with zero warnings.
+
+### Milestone M7: Authoring Parity (`packages/plugin`, `packages/sdk`)
+- **Tasks:** Extend `applyEdit` from node CRUD to text/font control, strokes/effects, auto-layout authoring, styles, variables, components/instances, pages, and Dev Mode annotations. Each phase lands behind the same 2-tool MCP surface.
+- **Gate:** `pnpm --filter @figslice/plugin test` and `pnpm --filter @figslice/sdk test` pass with one undo step per batch; a mock canvas round-trips create, update, delete; docs list which Figwright groups remain unimplemented.

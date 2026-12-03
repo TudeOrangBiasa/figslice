@@ -1,4 +1,4 @@
-import type { AssetRole } from "@figslice/protocol";
+import type { ApplyEditResult, AssetRole, EditOp, Rgba } from "@figslice/protocol";
 import { isIconContainer, isIconNodeType } from "@figslice/protocol/icons";
 import { sha256Hex, toBase64, utf8ByteLength } from "./codec.js";
 import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
@@ -6,7 +6,14 @@ import { hasVisibleImageFill, serializeTree } from "./serialize.js";
 
 type UiRequest = {
   reqId: string;
-  method: "ping" | "getSelectionMeta" | "preflightAudit" | "preflightFix" | "extractSelection" | "exportNodeAsset";
+  method:
+    | "ping"
+    | "getSelectionMeta"
+    | "preflightAudit"
+    | "preflightFix"
+    | "extractSelection"
+    | "exportNodeAsset"
+    | "applyEdit";
   params: Record<string, unknown>;
 };
 
@@ -162,6 +169,131 @@ function asLayoutNode(found: BaseNode | null): FixTarget | undefined {
       target.layoutWrap = v;
     }
   };
+}
+
+
+/** Writable subset of a Figma node. BaseNode is a union with readonly members. */
+type Editable = {
+  id: string;
+  name?: string;
+  visible?: boolean;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  opacity?: number;
+  cornerRadius?: number;
+  fills?: readonly Paint[];
+  resize?: (width: number, height: number) => void;
+  remove?: () => void;
+};
+
+function toFigmaPaints(fills: readonly { type: "SOLID"; color: Rgba; opacity?: number }[]): Paint[] {
+  return fills.map((p) => ({
+    type: "SOLID" as const,
+    color: { r: p.color.r, g: p.color.g, b: p.color.b },
+    opacity: p.opacity ?? p.color.a ?? 1
+  }));
+}
+
+async function resolveEditable(nodeId: string): Promise<Editable> {
+  const found = await figma.getNodeByIdAsync(nodeId);
+  if (found === null) throw new Error(`Node ${nodeId} not found.`);
+  return found as unknown as Editable;
+}
+
+async function createNode(op: Extract<EditOp, { op: "create" }>): Promise<string> {
+  const parent =
+    op.parentId === undefined ? figma.currentPage : await figma.getNodeByIdAsync(op.parentId);
+  if (parent === null || !("appendChild" in parent)) {
+    throw new Error(`Parent ${op.parentId ?? "page"} cannot hold children.`);
+  }
+  let node: SceneNode;
+  if (op.kind === "FRAME") node = figma.createFrame();
+  else if (op.kind === "RECTANGLE") node = figma.createRectangle();
+  else if (op.kind === "ELLIPSE") node = figma.createEllipse();
+  else node = figma.createText();
+
+  (parent as BaseNode & ChildrenMixin).appendChild(node);
+  const editable = node as Editable;
+  editable.x = op.x;
+  editable.y = op.y;
+  if (op.name !== undefined) node.name = op.name;
+  if (op.kind === "TEXT") {
+    const text = node as TextNode;
+    await figma.loadFontAsync(text.fontName as FontName);
+    if (op.characters !== undefined) text.characters = op.characters;
+    if (op.fontSize !== undefined) text.fontSize = op.fontSize;
+  }
+  editable.resize?.(op.width, op.height);
+  if (op.fills !== undefined && "fills" in node) {
+    (node as Editable).fills = toFigmaPaints(op.fills);
+  }
+  if (op.cornerRadius !== undefined && "cornerRadius" in node) {
+    (node as Editable).cornerRadius = op.cornerRadius;
+  }
+  return node.id;
+}
+
+async function updateNode(op: Extract<EditOp, { op: "update" }>): Promise<string> {
+  const node = await resolveEditable(op.nodeId);
+  if (op.name !== undefined) node.name = op.name;
+  if (op.x !== undefined && "x" in node) node.x = op.x;
+  if (op.y !== undefined && "y" in node) node.y = op.y;
+  if (op.opacity !== undefined && "opacity" in node) node.opacity = op.opacity;
+  if (op.visible !== undefined) node.visible = op.visible;
+  if (op.cornerRadius !== undefined && "cornerRadius" in node) node.cornerRadius = op.cornerRadius;
+  if (op.fills !== undefined && "fills" in node) node.fills = toFigmaPaints(op.fills);
+  if ((op.width !== undefined || op.height !== undefined) && node.resize !== undefined) {
+    const width = op.width ?? node.width;
+    const height = op.height ?? node.height;
+    if (width === undefined || height === undefined) throw new Error(`Node ${op.nodeId} has no size.`);
+    node.resize(width, height);
+  }
+  return node.id;
+}
+
+async function applyEditOps(ops: readonly EditOp[]): Promise<ApplyEditResult> {
+  const result: ApplyEditResult = { createdIds: [], updatedIds: [], deletedIds: [] };
+  try {
+    for (const op of ops) {
+      if (op.op === "create") {
+        result.createdIds.push(await createNode(op));
+        continue;
+      }
+      if (op.op === "update") {
+        result.updatedIds.push(await updateNode(op));
+        continue;
+      }
+      if (op.op === "delete") {
+        // Resolve first so a bad id fails before anything is removed.
+        const nodes = await Promise.all(op.nodeIds.map((id) => resolveEditable(id)));
+        for (const node of nodes) {
+          node.remove?.();
+          result.deletedIds.push(node.id);
+        }
+        continue;
+      }
+      if (op.op === "move") {
+        const nodes = await Promise.all(op.nodeIds.map((id) => resolveEditable(id)));
+        for (const node of nodes) {
+          if (node.x === undefined || node.y === undefined) throw new Error(`Node ${node.id} cannot move.`);
+          node.x += op.dx;
+          node.y += op.dy;
+          result.updatedIds.push(node.id);
+        }
+        continue;
+      }
+      const node = await resolveEditable(op.nodeId);
+      if (node.resize === undefined) throw new Error(`Node ${op.nodeId} cannot resize.`);
+      node.resize(op.width, op.height);
+      result.updatedIds.push(node.id);
+    }
+  } finally {
+    // Partial batches stay one undoable step instead of merging into the next.
+    figma.commitUndo();
+  }
+  return result;
 }
 
 const HEAVY_PAYLOAD_BYTES = 8 * 1024 * 1024;
@@ -373,6 +505,16 @@ figma.ui.onmessage = async (msg: UiRequest) => {
         const out = await extractSelection(scale, includeAssets, maxNodes);
         if ("error" in out) reply({ ok: false, error: out.error });
         else reply({ ok: true, result: out.result });
+        break;
+      }
+      case "applyEdit": {
+        const raw = msg.params["ops"];
+        if (!Array.isArray(raw) || raw.length === 0) {
+          reply({ ok: false, error: { code: "INVALID_PARAMS", message: "ops must be a non-empty array." } });
+          break;
+        }
+        const out = await applyEditOps(raw as EditOp[]);
+        reply({ ok: true, result: out });
         break;
       }
       case "exportNodeAsset": {

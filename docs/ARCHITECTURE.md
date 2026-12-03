@@ -166,6 +166,15 @@ export interface VerifyReport {
 }
 ```
 
+## 5b. Authoring Surface
+
+Canvas writes share one RPC, `applyEdit`, carrying a batch of typed operations
+(`create`, `update`, `move`, `resize`, `delete`). The plugin applies the batch
+through the Figma Plugin API and closes it with `figma.commitUndo()`, so one
+call is one undo step. The SDK exposes `applyEdit(ops)` plus sugar methods.
+MCP stays at two tools; authoring never becomes a per-operation tool catalog.
+FigJam, prototype/motion, 3D, and Figma Draw are later phases.
+
 ## 6. Code-Mode SDK & CLI Surface
 
 ```ts
