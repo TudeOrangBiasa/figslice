@@ -195,7 +195,7 @@ async function extractSelection(
       const bytes =
         role === "svg"
           ? await node.exportAsync({ format: "SVG" })
-          : await node.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: 1 } });
+          : await node.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
       assets.push({
         assetKey: node.id,
         role,

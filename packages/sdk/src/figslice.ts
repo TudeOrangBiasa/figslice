@@ -93,7 +93,8 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
       const got = exportNodeAssetResultSchema.parse(
         await client.call("exportNodeAsset", {
           nodeId: node.id,
-          format: node.role === "svg" ? "SVG" : "PNG"
+          format: node.role === "svg" ? "SVG" : "PNG",
+          ...(node.role === "image" ? { scale: parsed.scale } : {})
         })
       );
       fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: got.base64 });
