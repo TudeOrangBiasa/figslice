@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import { createContext, runInContext } from "node:vm";
 import * as sdk from "@figslice/sdk";
+import { createFigwrightToolkit, type FigwrightToolkit } from "@figslice/sdk";
 import { log } from "./output.js";
 
 export const MCP_VERSION = "0.1.0";
@@ -28,6 +29,11 @@ const INSPECT_SDK = {
     applyEdit: "(ops: Array<{ op: 'create'|'update'|'move'|'resize'|'delete', ... }>) => { createdIds, updatedIds, deletedIds }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
+    figwright: {
+      tools: "() => Promise<Array<{ name, description, inputSchema }>>  // Figwright's full catalog, fetched on demand",
+      call: "(name: string, args?: object) => Promise<{ content, isError? }>  // content[].text carries the payload",
+      note: "Requires Figwright's MCP server and plugin (npm i -g @figwright/mcp). Keeps this MCP surface at two tools."
+    },
     example: [
       "const fs = await createFigSlice({ port: 3891 });",
       "await fs.preflight();",
@@ -44,9 +50,18 @@ const INSPECT_SDK = {
  */
 export async function runScript(source: string): Promise<ToolResult> {
   const logs: string[] = [];
+  let figwrightToolkit: FigwrightToolkit | undefined;
   try {
+    // Lazy: scripts that never touch Figwright pay nothing, and a missing
+    // Figwright install cannot break the slicing tools.
+    const figwright = Object.freeze({
+      tools: () => (figwrightToolkit ??= createFigwrightToolkit()).tools(),
+      call: (name: string, args?: Record<string, unknown>) =>
+        (figwrightToolkit ??= createFigwrightToolkit()).call(name, args)
+    });
     const context = createContext({
       sdk: Object.freeze({ ...sdk }),
+      figwright,
       console: Object.freeze({
         log: (...args: unknown[]) => {
           logs.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a) ?? String(a))).join(" "));
@@ -62,6 +77,8 @@ export async function runScript(source: string): Promise<ToolResult> {
     return { ok: true, result: { value: result, logs } };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    figwrightToolkit?.close();
   }
 }
 

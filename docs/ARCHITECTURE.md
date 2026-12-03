@@ -168,12 +168,15 @@ export interface VerifyReport {
 
 ## 5b. Authoring Surface
 
-Canvas writes share one RPC, `applyEdit`, carrying a batch of typed operations
-(`create`, `update`, `move`, `resize`, `delete`). The plugin applies the batch
-through the Figma Plugin API and closes it with `figma.commitUndo()`, so one
-call is one undo step. The SDK exposes `applyEdit(ops)` plus sugar methods.
-MCP stays at two tools; authoring never becomes a per-operation tool catalog.
-FigJam, prototype/motion, 3D, and Figma Draw are later phases.
+Canvas writes have two layers. The core loop uses one RPC, `applyEdit`, a
+batch of typed operations (`create`, `update`, `move`, `resize`, `delete`)
+applied in one Figma undo step. For full Figwright parity, `@figslice/sdk`
+also ships a Figwright MCP sidecar client: `createFigwrightToolkit()` spawns
+`figwright-mcp` over stdio, lists its catalog on demand, and proxies
+`tools/call`. The CLI exposes the same proxy as `figslice figwright tools|call`,
+and `run_script` gets a lazy `figwright` object. The MCP surface stays at two
+tools, so 147 tool schemas never enter the agent context. Figwright's own
+plugin and server must be installed for the sidecar path.
 
 ## 6. Code-Mode SDK & CLI Surface
 

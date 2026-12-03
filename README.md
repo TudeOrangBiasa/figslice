@@ -71,6 +71,17 @@ acceptance contract; `docs/BASELINES.md` records the perf baselines each PR
 must hold. The driver skill in `.omp/skills/verify/` and the formal session
 checker in `.omp/skills/bridge-session/` prove behavior and protocol.
 
+## Authoring
+
+Slicing is read-only. Two authoring paths exist. The native one is
+`applyEdit` on `@figslice/sdk` (create, update, move, resize, delete in one
+undo step per batch). The full Figwright catalog is proxied through Code-Mode:
+`figslice figwright tools --json` lists it, `figslice figwright call <tool>
+--args '<json>' --json` runs one, and `run_script` exposes the same proxy as a
+lazy `figwright` object. Install the sidecar first with
+`npm i -g @figwright/mcp`, and keep Figwright's plugin open in Figma. The MCP
+surface stays at two tools; the 147 schemas never enter the agent context.
+
 ## License
 
 MIT. Upstream MIT patterns this work adapts are attributed in `NOTICE`:

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { Command } from "commander";
 import { extractCommand } from "./commands/extract.js";
+import { figwrightCommand } from "./commands/figwright.js";
 import { initCommand } from "./commands/init.js";
 import { mcpCommand } from "./mcp-codemode.js";
 import { preflightCommand } from "./commands/preflight.js";
@@ -100,6 +101,18 @@ program
       });
     }
   );
+
+program
+  .command("figwright")
+  .description("Proxy Figwright's full MCP tool catalog (Code-Mode, no schema bloat)")
+  .argument("[action]", "tools | call", "tools")
+  .argument("[tool]", "tool name for call")
+  .option("--args <json>", "JSON arguments for call", "{}")
+  .option("--command <bin>", "Figwright MCP binary (or FIGSLICE_FIGWRIGHT_MCP)")
+  .option("--json", "machine-readable output on stdout")
+  .action(async (action: string, tool: string | undefined, opts: { args?: string; command?: string; json?: boolean }) => {
+    await figwrightCommand({ action, tool, args: opts.args, command: opts.command, json: opts.json });
+  });
 
 program
   .command("mcp")

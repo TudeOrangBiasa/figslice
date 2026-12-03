@@ -26,7 +26,7 @@ Berbeda dari server MCP konvensional yang membombardir *context window* LLM deng
 
 ## 4. Non-Goals (Explicit Out of Scope for v1)
 
-- **Authoring via Code-Mode, Not 147 MCP Tools:** Kapabilitas tulis Figwright (frames, text, shapes, auto-layout, styles, variables, components, pages, annotations) menjadi in-scope lewat operasi bertipe di `@figslice/sdk` dan `applyEdit`, bukan per-tool MCP. Permukaan MCP tetap 2 tool (`inspect_sdk`, `run_script`). FigJam, prototype/motion, 3D, dan Figma Draw masuk fase lanjutan, bukan v1.
+- **Authoring via Code-Mode, Not 147 MCP Tools:** Kapabilitas tulis Figwright menjadi in-scope lewat dua jalur. Jalur inti memakai `applyEdit` bertipe di `@figslice/sdk` untuk node CRUD. Jalur parity penuh memakai sidecar `figwright-mcp` yang diproksikan oleh SDK, CLI (`figslice figwright tools|call`), dan `run_script`, sehingga katalog 147 tool tetap tidak masuk konteks. Permukaan MCP tetap 2 tool (`inspect_sdk`, `run_script`).
 - **Bukan Clone Mentah Figwright:** Kita tidak menyalin katalog 147 tool atau memaksa agen memilih di antara ratusan skema. Fokus tetap loop extract, build, verify yang deterministik.
 - **Bukan Cloud SaaS / Remote Relay:** 100% lokal (`127.0.0.1`). Tidak ada server cloud, tidak ada telemetri desain, tidak memerlukan Figma PAT/REST API key.
 - **Bukan Raw Multi-Tool MCP Server:** Jika disediakan MCP wrapper opsional untuk klien tanpa shell, maksimal hanya **2 tool** bergaya Code Mode (`inspect_api` / `run_script`).

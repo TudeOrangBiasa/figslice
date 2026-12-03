@@ -6,14 +6,34 @@ const CLI = join(__dirname, "..", "dist", "cli.js");
 
 type Rpc = { jsonrpc: string; id: number; result?: unknown; error?: { code: number; message: string } };
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function toolNames(result: unknown): string[] {
+  if (!isRecord(result) || !Array.isArray(result["tools"])) return [];
+  return result["tools"].flatMap((tool) =>
+    isRecord(tool) && typeof tool["name"] === "string" ? [tool["name"]] : []
+  );
+}
+
+function firstContentText(result: unknown): string {
+  if (!isRecord(result) || !Array.isArray(result["content"])) return "";
+  const first = result["content"][0];
+  return isRecord(first) && typeof first["text"] === "string" ? first["text"] : "";
+}
+
 type McpSession = {
   child: ChildProcess;
   send: (msg: unknown) => void;
   lines: string[];
 };
 
-function startMcp(): McpSession {
-  const child = spawn(process.execPath, [CLI, "mcp"], { stdio: ["pipe", "pipe", "pipe"] });
+function startMcp(env: NodeJS.ProcessEnv = {}): McpSession {
+  const child = spawn(process.execPath, [CLI, "mcp"], {
+    stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, ...env }
+  });
   const lines: string[] = [];
   let buffer = "";
   child.stdout?.on("data", (c: Buffer) => {
@@ -63,6 +83,34 @@ describe("figslice mcp", () => {
     expect(JSON.stringify(r3?.result)).toContain("createFigSlice");
     expect(JSON.stringify(r4?.result)).toContain("3");
     expect(r5?.error?.code).toBe(-32603);
+  }, 60000);
+
+  it("exposes Figwright's catalog through run_script without listing its tools", async () => {
+    const fake = join(__dirname, "..", "..", "..", "fixtures", "figwright", "fake-mcp.mjs");
+    const mcp = startMcp({
+      FIGSLICE_FIGWRIGHT_MCP: process.execPath,
+      FIGSLICE_FIGWRIGHT_ARGS: JSON.stringify([fake])
+    });
+    sessions.push(mcp);
+    mcp.send({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+    mcp.send({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: {
+        name: "run_script",
+        arguments: {
+          script:
+            "(async () => { const tools = await figwright.tools(); const ping = await figwright.call('ping'); return { count: tools.length, text: ping.content[0].text }; })()"
+        }
+      }
+    });
+    const [r1, r2] = (await waitFor(mcp.lines, 2)).map((l) => JSON.parse(l) as Rpc);
+    expect(toolNames(r1?.result).sort()).toEqual(["inspect_sdk", "run_script"]);
+    const text = firstContentText(r2?.result) || "{}";
+    const payload = JSON.parse(text) as { ok: boolean; result: { value: { count: number; text: string } } };
+    expect(payload.ok).toBe(true);
+    expect(payload.result.value).toEqual({ count: 2, text: "pong" });
   }, 60000);
 
   it("fails hostile scripts closed without host access", async () => {

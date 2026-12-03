@@ -89,5 +89,5 @@ AI coding agents executing this repository MUST follow milestones `M1` through `
 - **Gate:** Full monorepo `pnpm build && pnpm typecheck && pnpm test` passes with zero warnings.
 
 ### Milestone M7: Authoring Parity (`packages/plugin`, `packages/sdk`)
-- **Tasks:** Extend `applyEdit` from node CRUD to text/font control, strokes/effects, auto-layout authoring, styles, variables, components/instances, pages, and Dev Mode annotations. Each phase lands behind the same 2-tool MCP surface.
-- **Gate:** `pnpm --filter @figslice/plugin test` and `pnpm --filter @figslice/sdk test` pass with one undo step per batch; a mock canvas round-trips create, update, delete; docs list which Figwright groups remain unimplemented.
+- **Tasks:** Ship the Figwright sidecar client (`createFigwrightToolkit`, CLI `figslice figwright tools|call`, lazy `figwright` inside `run_script`) so the full 147-tool catalog is reachable without loading it into context. Extend native `applyEdit` from node CRUD to text/font control, strokes/effects, auto-layout authoring, styles, variables, components/instances, pages, and Dev Mode annotations for the no-sidecar path.
+- **Gate:** `pnpm --filter @figslice/sdk test` and `pnpm --filter @figslice/cli test` pass against a fake MCP sidecar (initialize, tools/list, tools/call, missing binary); native `applyEdit` round-trips create, update, delete in one undo step per batch.

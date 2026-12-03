@@ -35,6 +35,14 @@ re-run, and stop at the third iteration whatever the score. `DONE` needs
 DFS at or above threshold with zero high-severity drifts; anything else stays
 `ACTION_REQUIRED`.
 
+## Authoring on the canvas
+
+Slicing writes nothing to Figma. For canvas authoring beyond `preflight --fix`,
+use `figslice figwright tools --json` to discover tools and
+`figslice figwright call <tool> --args '<json>' --json` to run one. This proxies
+Figwright's full catalog without loading its schemas. It needs Figwright's MCP
+server and plugin installed; the native `applyEdit` SDK path works without them.
+
 ## Verdicts
 
 See `references/drift-verdicts.md` for the five verdicts and the patch rule
