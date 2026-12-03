@@ -5,10 +5,16 @@ import { readFileSync } from "node:fs";
 
 const [bundlePath, scenario = "assets"] = process.argv.slice(2);
 
+const nodesById = new Map();
+
 const fakeFigma = {
   root: { name: "Sandbox" },
   currentPage: { name: "Page", selection: [] },
-  getNodeById: () => null,
+  // The manifest sets documentAccess: "dynamic-page", so the sync lookup throws.
+  getNodeById: () => {
+    throw new Error("Cannot call figma.getNodeById with documentAccess: dynamic-page");
+  },
+  getNodeByIdAsync: async (id) => nodesById.get(id) ?? null,
   commitUndo: () => {},
   ui: { onmessage: undefined, postMessage: (msg) => fakeFigma.posted.push(msg) },
   showUI: () => {},
@@ -129,6 +135,7 @@ root.getCSSAsync = async () => ({ background: "#ffffff" });
 root.exportAsync = async (opts) => (opts.format === "SVG" ? new TextEncoderless().encode("<svg/>") : refBytes);
 
 fakeFigma.currentPage.selection = [root];
+for (const n of [root, icon, image, photoCard, broken, ...icon.children]) nodesById.set(n.id, n);
 
 // Figma's sandbox exposes no browser APIs. Remove them before the bundle loads.
 for (const key of ["btoa", "atob", "crypto", "TextEncoder", "TextDecoder", "Buffer", "fetch"]) {
@@ -145,6 +152,14 @@ const bundle = readFileSync(bundlePath, "utf8");
 new Function(bundle)();
 
 await globalThis.figma.ui.onmessage({ reqId: "r1", method: "extractSelection", params: {} });
+const extractReply = fakeFigma.posted.at(-1);
+
+await globalThis.figma.ui.onmessage({
+  reqId: "r2",
+  method: "exportNodeAsset",
+  params: { nodeId: "g1", format: "SVG" }
+});
+const assetReply = fakeFigma.posted.at(-1);
 
 process.stdout.write(
   JSON.stringify({
@@ -154,6 +169,7 @@ process.stdout.write(
       TextEncoder: typeof globalThis.TextEncoder,
       Buffer: typeof globalThis.Buffer
     },
-    reply: fakeFigma.posted.at(-1)
+    reply: extractReply,
+    asset: assetReply
   })
 );

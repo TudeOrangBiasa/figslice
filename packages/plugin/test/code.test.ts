@@ -21,9 +21,13 @@ const figmaMock = {
     },
     name: "Pricing"
   },
-  getNodeById: (id: string): unknown => byId.get(id) ?? null,
-  commitUndo: (fn: () => void): void => {
-    fn();
+  // documentAccess "dynamic-page" makes the sync lookup throw in Figma.
+  getNodeById: (): never => {
+    throw new Error("Cannot call figma.getNodeById with documentAccess: dynamic-page");
+  },
+  getNodeByIdAsync: async (id: string): Promise<unknown> => byId.get(id) ?? null,
+  commitUndo: (): void => {
+    /* one undo step */
   },
   ui: {
     onmessage: undefined as ((msg: UiRequest) => Promise<void>) | undefined,
@@ -130,6 +134,40 @@ describe("code.ts rpc", () => {
     if (!parsed.success) throw new Error("result failed protocol validation");
     expect(parsed.data.pendingAssetIds).toBeUndefined();
     expect(parsed.data.assets[0]?.base64.length).toBeGreaterThan(0);
+  });
+
+  it("resolves preflight targets through the async lookup", async () => {
+    const target = {
+      layoutMode: "NONE",
+      itemSpacing: 0,
+      paddingTop: 0,
+      paddingRight: 0,
+      paddingBottom: 0,
+      paddingLeft: 0,
+      primaryAxisAlignItems: "MIN",
+      counterAxisAlignItems: "MIN",
+      primaryAxisSizingMode: "AUTO",
+      counterAxisSizingMode: "AUTO",
+      layoutWrap: "WRAP"
+    };
+    byId.set("20:1", target);
+    const rect = (id: string, x: number): unknown => ({
+      id,
+      name: id,
+      type: "RECTANGLE",
+      absoluteBoundingBox: { x, y: 90, width: 60, height: 40 }
+    });
+    const row = frame("20:1", "Row", [rect("20:2", 20), rect("20:3", 92)]) as {
+      absoluteBoundingBox?: { x: number; y: number; width: number; height: number };
+    };
+    row.absoluteBoundingBox = { x: 0, y: 0, width: 320, height: 220 };
+    selection = [row];
+    const framed = rpcResponseSchema.parse(await rpc("preflightFix", {}));
+    expect(framed.ok).toBe(true);
+    if (!framed.ok) throw new Error("expected ok");
+    expect(framed.result).toEqual({ fixedCount: 1, skippedIds: [] });
+    expect(target.layoutMode).toBe("HORIZONTAL");
+    expect(target.itemSpacing).toBe(12);
   });
 
   it("validates exportNodeAsset format and node", async () => {

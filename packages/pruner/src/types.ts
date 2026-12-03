@@ -34,6 +34,11 @@ export type RawNode = {
   children?: RawNode[];
 };
 
+/** Same predicate the plugin uses when it decides what an icon container contains. */
+export function isVisible(node: RawNode): boolean {
+  return node.visible !== false && (node.opacity ?? 1) > 0;
+}
+
 export function isRawNode(value: unknown): value is RawNode {
   if (typeof value !== "object" || value === null) return false;
   const n = value as Record<string, unknown>;

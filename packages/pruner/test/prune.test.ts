@@ -143,6 +143,69 @@ describe("icon selection roots", () => {
   });
 });
 
+describe("icon wrappers", () => {
+  it("collapses an icon group reached through a flattenable single-child wrapper", () => {
+    const root: RawNode = {
+      id: "4:1",
+      name: "Root",
+      type: "FRAME",
+      absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
+      children: [
+        {
+          id: "4:2",
+          name: "Wrapper",
+          type: "GROUP",
+          absoluteBoundingBox: { x: 8, y: 8, width: 32, height: 16 },
+          children: [
+            {
+              id: "4:3",
+              name: "Icon",
+              type: "GROUP",
+              absoluteBoundingBox: { x: 8, y: 8, width: 32, height: 16 },
+              children: [
+                { id: "4:4", name: "PathA", type: "VECTOR", absoluteBoundingBox: { x: 8, y: 8, width: 16, height: 16 } },
+                { id: "4:5", name: "PathB", type: "VECTOR", absoluteBoundingBox: { x: 24, y: 8, width: 16, height: 16 } }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+    const pruned = pruneTree(root);
+    expect(pruned.children?.map((c) => [c.id, c.role])).toEqual([["4:3", "svg"]]);
+    expect(collectAssetNodes(pruned).map((a) => a.id)).toEqual(["4:3"]);
+  });
+
+  it("treats an opacity-0 sibling the same way the plugin does", () => {
+    const icon: RawNode = {
+      id: "5:1",
+      name: "Icon",
+      type: "GROUP",
+      absoluteBoundingBox: { x: 0, y: 0, width: 32, height: 16 },
+      children: [
+        { id: "5:2", name: "Path", type: "VECTOR", absoluteBoundingBox: { x: 0, y: 0, width: 16, height: 16 } },
+        {
+          id: "5:3",
+          name: "Ghost",
+          type: "RECTANGLE",
+          opacity: 0,
+          absoluteBoundingBox: { x: 16, y: 0, width: 16, height: 16 }
+        }
+      ]
+    };
+    const root: RawNode = {
+      id: "5:0",
+      name: "Root",
+      type: "FRAME",
+      absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
+      children: [icon]
+    };
+    const pruned = pruneTree(root);
+    expect(pruned.children?.[0]?.id).toBe("5:1");
+    expect(pruned.children?.[0]?.role).toBe("svg");
+  });
+});
+
 describe("image fills", () => {
   it("marks a node with an image fill as an image and collects a png asset", () => {
     const root: RawNode = {

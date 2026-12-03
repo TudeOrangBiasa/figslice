@@ -35,6 +35,7 @@ type Exportable = { node: SceneNode & ExportMixin; role: AssetRole };
 function collectExportables(root: SceneNode): Exportable[] {
   const out: Exportable[] = [];
   const walk = (node: SceneNode) => {
+    if (node.visible === false || ("opacity" in node && node.opacity === 0)) return;
     const kids = "children" in node ? (node.children as readonly SceneNode[]) : undefined;
     const visibleKids = kids?.filter((k) => {
       if (k.visible === false) return false;
@@ -342,9 +343,16 @@ figma.ui.onmessage = async (msg: UiRequest) => {
         const plan = planPreflightFix(figma.currentPage.selection).filter(
           (s) => nodeIds === undefined || nodeIds.includes(s.nodeId)
         );
+        // documentAccess "dynamic-page" makes the sync lookup throw, so resolve
+        // every planned node asynchronously before mutating anything.
+        const targets = new Map<string, FixTarget>();
+        for (const step of plan) {
+          const found = asLayoutNode(await figma.getNodeByIdAsync(step.nodeId));
+          if (found !== undefined) targets.set(step.nodeId, found);
+        }
         const out = applyPreflightFix(plan, {
           commitUndo: () => figma.commitUndo(),
-          findNode: (id) => asLayoutNode(figma.getNodeById(id))
+          findNode: (id) => targets.get(id)
         });
         reply({ ok: true, result: out });
         break;
@@ -367,7 +375,7 @@ figma.ui.onmessage = async (msg: UiRequest) => {
           reply({ ok: false, error: { code: "INVALID_PARAMS", message: "format must be SVG or PNG." } });
           break;
         }
-        const found = nodeId === "" ? null : figma.getNodeById(nodeId);
+        const found = nodeId === "" ? null : await figma.getNodeByIdAsync(nodeId);
         if (found === null || !isExportable(found)) {
           reply({ ok: false, error: { code: "INVALID_PARAMS", message: `Node ${nodeId} cannot be exported.` } });
           break;

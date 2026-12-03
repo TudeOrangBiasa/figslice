@@ -14,6 +14,7 @@ const RUNNER = join(__dirname, "sandbox-runner.mjs");
 type RunnerOutput = {
   sandbox: Record<string, string>;
   reply: { ok: boolean; result?: unknown; error?: { code: string; message: string } };
+  asset: { ok: boolean; result?: unknown; error?: { code: string; message: string } };
 };
 
 async function runInSandbox(scenario: "assets" | "heavy"): Promise<RunnerOutput> {
@@ -47,7 +48,7 @@ describe("plugin bundle in a Figma-shaped sandbox", () => {
   });
 
   it("extracts without btoa, crypto, or TextEncoder and links icon and image assets", async () => {
-    const { sandbox, reply } = await runInSandbox("assets");
+    const { sandbox, reply, asset } = await runInSandbox("assets");
     expect(sandbox["btoa"]).toBe("undefined");
     expect(sandbox["crypto"]).toBe("undefined");
     expect(sandbox["TextEncoder"]).toBe("undefined");
@@ -85,6 +86,12 @@ describe("plugin bundle in a Figma-shaped sandbox", () => {
       for (const kid of n.children ?? []) walk(kid);
     };
     walk(parsed.rawTree);
+
+    // A pending asset is refetched through exportNodeAsset, which must resolve
+    // nodes with the async lookup under documentAccess: "dynamic-page".
+    expect(asset.ok).toBe(true);
+    const refetched = asset.result as { base64: string };
+    expect(Buffer.from(refetched.base64, "base64").toString()).toBe("<svg/>");
 
     const tree = JSON.stringify(parsed.rawTree);
     expect(tree).toContain('"hasImageFill":true');

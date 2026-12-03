@@ -23,7 +23,16 @@ export async function extractCommand(cwd: string, opts: ExtractOptions): Promise
       includeAssets: opts.assets ?? true,
       tokenTables: tables
     });
-    const summary = { ok: true as const, spec: result.specPath, ref: result.refPath, assets: result.assetPaths.length };
+    const summary = {
+      ok: true as const,
+      spec: result.specPath,
+      ref: result.refPath,
+      assets: result.assetPaths.length,
+      cssFailures: result.cssFailures
+    };
+    if (result.cssFailures > 0) {
+      log(`${result.cssFailures} node(s) returned no CSS; their computed styles are empty.`);
+    }
     if (opts.json === true) printJson(summary);
     else {
       log(`spec: ${summary.spec}`);

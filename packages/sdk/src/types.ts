@@ -15,6 +15,8 @@ export type ExtractResult = {
   refPath: string;
   assetPaths: string[];
   root: PrunedNode;
+  /** Nodes whose getCSSAsync() threw; their CSS is empty and fidelity is reduced. */
+  cssFailures: number;
 };
 
 export type VerifyArtifacts = {

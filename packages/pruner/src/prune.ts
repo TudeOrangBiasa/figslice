@@ -1,7 +1,7 @@
 import type { PrunedNode } from "@figslice/protocol";
 import { isIconNodeType } from "@figslice/protocol/icons";
 import { collapseIconContainers } from "./icons.js";
-import type { RawNode } from "./types.js";
+import { isVisible, type RawNode } from "./types.js";
 
 const CONTAINER_TYPES: Readonly<Record<string, true>> = {
   FRAME: true,
@@ -14,10 +14,6 @@ const CONTAINER_TYPES: Readonly<Record<string, true>> = {
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
-}
-
-function isVisible(node: RawNode): boolean {
-  return node.visible !== false && (node.opacity ?? 1) > 0;
 }
 
 /** Drop nodes fully occluded by an opaque later sibling (paint order). */
@@ -116,7 +112,10 @@ function convertChildren(node: RawNode, ox: number, oy: number): PrunedNode[] {
     if (isFlattenable(kid)) {
       const only = kid.children?.[0];
       if (only !== undefined) {
-        const flat = convert(only, ox, oy);
+        // The wrapper may hold an icon container; collapse it here too or the
+        // spec would ask for child ids the plugin never exported.
+        const [collapsed] = collapseIconContainers([only]);
+        const flat = convert(collapsed ?? only, ox, oy);
         if (flat !== null) out.push(flat);
         continue;
       }

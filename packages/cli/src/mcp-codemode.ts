@@ -24,7 +24,7 @@ const INSPECT_SDK = {
     createFigSlice: "(options?: { port?: number; token?: string }) => { client, preflight, preflightFix, extractSelection, verify }",
     preflight: "() => { clean, issues: [{ nodeId, nodeName, rule, suggestion }] }",
     "preflightFix?": "(nodeIds?: string[]) => { fixedCount, skippedIds }",
-    extractSelection: "(opts: { outDir, scale?: 1|2, includeAssets?, tokenTables? }) => { specPath, refPath, assetPaths, root }",
+    extractSelection: "(opts: { outDir, scale?: 1|2, includeAssets?, tokenTables? }) => { specPath, refPath, assetPaths, root, cssFailures }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
     example: [

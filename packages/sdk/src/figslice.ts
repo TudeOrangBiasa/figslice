@@ -163,7 +163,7 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
   assertChecksum("ref.png", refBase64, parsed.refSha256);
   const refPath = join(opts.outDir, "ref.png");
   await writeFile(refPath, Buffer.from(refBase64, "base64"));
-  return { specPath, refPath, assetPaths: written, root };
+  return { specPath, refPath, assetPaths: written, root, cssFailures: parsed.cssFailures ?? 0 };
 }
 
 async function verifyImpl(opts: VerifyOptions): Promise<VerifyResult> {

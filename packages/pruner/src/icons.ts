@@ -1,5 +1,5 @@
 import { isIconContainer } from "@figslice/protocol/icons";
-import type { RawBounds, RawNode } from "./types.js";
+import { isVisible, type RawBounds, type RawNode } from "./types.js";
 
 function unionBounds(boxes: RawBounds[]): RawBounds {
   const xs = boxes.map((b) => b.x);
@@ -18,7 +18,7 @@ function unionBounds(boxes: RawBounds[]): RawBounds {
  */
 export function collapseIconContainers(nodes: readonly RawNode[]): RawNode[] {
   return nodes.map((node) => {
-    const kids = (node.children ?? []).filter((k) => k.visible !== false);
+    const kids = (node.children ?? []).filter(isVisible);
     if (!isIconContainer({ type: node.type, children: kids })) return node;
     const boxes = kids.flatMap((k) => (k.absoluteBoundingBox !== undefined ? [k.absoluteBoundingBox] : []));
     return {
