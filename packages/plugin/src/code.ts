@@ -1,4 +1,5 @@
-import { isIconContainer, isIconNodeType, type AssetRole } from "@figslice/protocol";
+import type { AssetRole } from "@figslice/protocol";
+import { isIconContainer, isIconNodeType } from "@figslice/protocol/icons";
 import { sha256Hex, toBase64 } from "./codec.js";
 import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
 import { hasVisibleImageFill, serializeTree } from "./serialize.js";

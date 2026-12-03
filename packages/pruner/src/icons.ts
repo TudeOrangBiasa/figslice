@@ -1,4 +1,4 @@
-import { isIconContainer } from "@figslice/protocol";
+import { isIconContainer } from "@figslice/protocol/icons";
 import type { RawBounds, RawNode } from "./types.js";
 
 function unionBounds(boxes: RawBounds[]): RawBounds {

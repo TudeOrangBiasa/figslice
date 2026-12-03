@@ -109,6 +109,18 @@ describe("planPreflightFix", () => {
     expect(planPreflightFix(selection)).toEqual([]);
   });
 
+  it("skips layouts whose per-gap tolerance would accumulate", () => {
+    const selection = [
+      frame("1:1", "Drifting", [
+        rect("1:2", "A", 20, 80, 40, 40),
+        rect("1:3", "B", 70, 80, 40, 40),
+        rect("1:4", "C", 121, 80, 40, 40),
+        rect("1:5", "D", 172, 80, 40, 40)
+      ])
+    ];
+    expect(planPreflightFix(selection)).toEqual([]);
+  });
+
   it("skips layer order that contradicts visual order", () => {
     const selection = [
       frame("1:1", "Reversed", [rect("1:2", "B", 92, 80, 60, 40), rect("1:3", "A", 20, 80, 60, 40)])

@@ -185,6 +185,13 @@ function planAxis(node: AuditNode, container: Box, placed: Placed[]): FixPlanSte
     const left = first.box.x - container.x;
     const right = container.x + container.width - (last.box.x + last.box.width);
     if (left < -GEOMETRY_TOLERANCE_PX || right < -GEOMETRY_TOLERANCE_PX) return undefined;
+    // Per-gap tolerance accumulates across children; simulate the reflow and
+    // reject when any child would land more than 1px from where it is now.
+    let cursor = container.x + left;
+    for (const p of placed) {
+      if (Math.abs(cursor - p.box.x) > GEOMETRY_TOLERANCE_PX) return undefined;
+      cursor += p.box.width + gap;
+    }
     return { nodeId: node.id, mode: "HORIZONTAL", itemSpacing: gap, padding: [0, right, 0, left] };
   }
 
@@ -197,6 +204,11 @@ function planAxis(node: AuditNode, container: Box, placed: Placed[]): FixPlanSte
   const top = first.box.y - container.y;
   const bottom = container.y + container.height - (last.box.y + last.box.height);
   if (top < -GEOMETRY_TOLERANCE_PX || bottom < -GEOMETRY_TOLERANCE_PX) return undefined;
+  let cursor = container.y + top;
+  for (const p of placed) {
+    if (Math.abs(cursor - p.box.y) > GEOMETRY_TOLERANCE_PX) return undefined;
+    cursor += p.box.height + gap;
+  }
   return { nodeId: node.id, mode: "VERTICAL", itemSpacing: gap, padding: [top, 0, bottom, 0] };
 }
 

@@ -1,4 +1,5 @@
-import { isIconNodeType, type PrunedNode } from "@figslice/protocol";
+import type { PrunedNode } from "@figslice/protocol";
+import { isIconNodeType } from "@figslice/protocol/icons";
 import { collapseIconContainers } from "./icons.js";
 import type { RawNode } from "./types.js";
 
