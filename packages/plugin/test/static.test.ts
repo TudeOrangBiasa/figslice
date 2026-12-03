@@ -13,10 +13,13 @@ describe("plugin static gate", () => {
     expect(code).not.toMatch(/(^|\n)\s*export\s+(default|const|let|var|function|class|\{|\*)/);
   });
 
-  it("restricts the manifest to the loopback bridge", async () => {
+  it("declares a Figma editor target and loopback-only network access", async () => {
     const manifest = JSON.parse(await readFile(join(DIST, "manifest.json"), "utf8")) as {
+      editorType?: unknown;
       networkAccess?: { allowedDomains?: string[] };
     };
+    // Figma rejects manifests without editorType at import time.
+    expect(Array.isArray(manifest.editorType) && manifest.editorType.includes("figma")).toBe(true);
     expect(manifest.networkAccess?.allowedDomains).toEqual([
       "http://127.0.0.1:3891",
       "ws://127.0.0.1:3891"

@@ -3,6 +3,7 @@
   "id": "figslice-local-bridge",
   "api": "1.0.0",
   "main": "code.js",
+  "editorType": ["figma"],
   "ui": "ui.html",
   "networkAccess": {
     "allowedDomains": ["http://127.0.0.1:3891", "ws://127.0.0.1:3891"]
