@@ -34,9 +34,12 @@ export type SerializedNode = {
   paddingLeft?: number;
   css?: Record<string, string>;
   characters?: string;
+  hasImageFill?: boolean;
   boundVariables?: Record<string, unknown>;
   children?: SerializedNode[];
 };
+
+export type SerializeStats = { cssFailures: number };
 
 let lastYield = Date.now();
 
@@ -48,7 +51,7 @@ export async function maybeYield(now = Date.now()): Promise<void> {
   }
 }
 
-async function serializeOne(node: SerializableNode): Promise<SerializedNode> {
+async function serializeOne(node: SerializableNode, stats: SerializeStats): Promise<SerializedNode> {
   await maybeYield();
   const out: SerializedNode = { id: node.id, name: node.name, type: node.type };
   if (node.visible !== undefined) out.visible = node.visible;
@@ -68,20 +71,25 @@ async function serializeOne(node: SerializableNode): Promise<SerializedNode> {
     try {
       out.css = await node.getCSSAsync();
     } catch {
+      // Silent {} hides fidelity loss from every downstream check, so count it.
       out.css = {};
+      stats.cssFailures += 1;
     }
   }
   const kids = node.children ?? [];
   if (kids.length > 0) {
     const outKids: SerializedNode[] = [];
-    for (const kid of kids) outKids.push(await serializeOne(kid));
+    for (const kid of kids) outKids.push(await serializeOne(kid, stats));
     out.children = outKids;
   }
   return out;
 }
 
 /** Deep-serialize a selected subtree, yielding every 40 ms so Figma never freezes. */
-export async function serializeTree(root: SerializableNode): Promise<SerializedNode> {
+export async function serializeTree(
+  root: SerializableNode,
+  stats: SerializeStats = { cssFailures: 0 }
+): Promise<SerializedNode> {
   lastYield = Date.now();
-  return serializeOne(root);
+  return serializeOne(root, stats);
 }

@@ -53,6 +53,7 @@ export const errorCodeSchema = z.enum([
   "NODE_TOO_LARGE",
   "RPC_TIMEOUT",
   "INVALID_PARAMS",
+  "PLUGIN_ERROR",
   "SELECTOR_NOT_FOUND",
   "FONT_LOAD_TIMEOUT"
 ]);
@@ -111,24 +112,41 @@ export const pingResultSchema = z.object({
 });
 export type PingResult = z.infer<typeof pingResultSchema>;
 
-export const extractSelectionResultSchema = z.object({
-  frameName: z.string().min(1),
-  viewport: z.object({ width: z.number().positive(), height: z.number().positive() }),
-  scale: scaleSchema,
-  rawTree: z.unknown(),
-  refPngBase64: z.string().min(1),
-  assets: z.array(
-    z.object({
-      assetKey: z.string().min(1),
-      mime: z.string().min(1),
-      // Empty when the asset is pending (see pendingAssetIds): the bytes
-      // arrive through sequential exportNodeAsset calls instead.
-      base64: z.string(),
-      sha256: z.string().min(1)
-    })
-  ),
-  pendingAssetIds: z.array(z.string()).optional()
-});
+export const assetRoleSchema = z.enum(["svg", "image"]);
+export type AssetRole = z.infer<typeof assetRoleSchema>;
+
+export const extractSelectionResultSchema = z
+  .object({
+    frameId: z.string().min(1),
+    frameName: z.string().min(1),
+    viewport: z.object({ width: z.number().positive(), height: z.number().positive() }),
+    scale: scaleSchema,
+    rawTree: z.unknown(),
+    // Empty only when pendingRef is true; ref.png then arrives via exportNodeAsset.
+    refPngBase64: z.string(),
+    assets: z.array(
+      z.object({
+        assetKey: z.string().min(1),
+        role: assetRoleSchema,
+        mime: z.string().min(1),
+        // Empty when the asset is pending (see pendingAssetIds): the bytes
+        // arrive through sequential exportNodeAsset calls instead.
+        base64: z.string(),
+        sha256: z.string().min(1)
+      })
+    ),
+    pendingAssetIds: z.array(z.string()).optional(),
+    pendingRef: z.boolean().optional(),
+    cssFailures: z.number().int().nonnegative().optional()
+  })
+  .refine((r) => r.pendingRef === true || r.refPngBase64.length > 0, {
+    path: ["refPngBase64"],
+    message: "refPngBase64 is required unless pendingRef is true."
+  })
+  .refine((r) => r.pendingRef !== true || r.refPngBase64.length === 0, {
+    path: ["pendingRef"],
+    message: "pendingRef requires an empty refPngBase64."
+  });
 export type ExtractSelectionResult = z.infer<typeof extractSelectionResultSchema>;
 
 export const exportNodeAssetResultSchema = z.object({

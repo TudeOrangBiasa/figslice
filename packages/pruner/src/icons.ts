@@ -1,6 +1,5 @@
+import { isIconContainer } from "@figslice/protocol";
 import type { RawBounds, RawNode } from "./types.js";
-
-export const ICON_TYPES: ReadonlySet<string> = new Set(["VECTOR", "BOOLEAN_OPERATION", "STAR", "POLYGON"]);
 
 function unionBounds(boxes: RawBounds[]): RawBounds {
   const xs = boxes.map((b) => b.x);
@@ -13,8 +12,9 @@ function unionBounds(boxes: RawBounds[]): RawBounds {
 }
 
 /**
- * Merge consecutive vector/boolean siblings into one SVG node so the plugin
- * exports a single icon asset instead of one per path segment.
+ * Collapse an icon container into one svg node that keeps the container's id.
+ * The plugin exports that id as a single SVG, so the pruned node and the asset
+ * key stay in sync. Returns a new list; inputs are not mutated.
  */
 export function clusterIcons(nodes: RawNode[]): RawNode[] {
   const out: RawNode[] = [];

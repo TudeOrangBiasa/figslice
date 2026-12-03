@@ -1,0 +1,84 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "esbuild";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { extractSelectionResultSchema } from "@figslice/protocol";
+
+const PACKAGE_ROOT = join(__dirname, "..");
+const BUNDLE = join(tmpdir(), `figslice-sandbox-${process.pid}.js`);
+const RUNNER = join(__dirname, "sandbox-runner.mjs");
+
+type RunnerOutput = {
+  sandbox: Record<string, string>;
+  reply: { ok: boolean; result?: unknown; error?: { code: string; message: string } };
+};
+
+async function runInSandbox(scenario: "assets" | "heavy"): Promise<RunnerOutput> {
+  const proc = spawnSync(process.execPath, [RUNNER, BUNDLE, scenario], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024
+  });
+  if (proc.status !== 0) {
+    throw new Error(`sandbox runner failed (${proc.status}): ${proc.stderr || proc.stdout}`);
+  }
+  return JSON.parse(proc.stdout) as RunnerOutput;
+}
+
+describe("plugin bundle in a Figma-shaped sandbox", () => {
+  beforeAll(async () => {
+    // Build from source, not dist: a stale bundle must not be able to pass.
+    await build({
+      entryPoints: [join(PACKAGE_ROOT, "src", "code.ts")],
+      bundle: true,
+      format: "iife",
+      target: "es2020",
+      platform: "browser",
+      define: { __html__: JSON.stringify("<html></html>") },
+      outfile: BUNDLE,
+      logLevel: "silent"
+    });
+  });
+
+  afterAll(() => {
+    rmSync(BUNDLE, { force: true });
+  });
+
+  it("extracts without btoa, crypto, or TextEncoder and links icon and image assets", async () => {
+    const { sandbox, reply } = await runInSandbox("assets");
+    expect(sandbox["btoa"]).toBe("undefined");
+    expect(sandbox["crypto"]).toBe("undefined");
+    expect(sandbox["TextEncoder"]).toBe("undefined");
+    expect(reply.ok).toBe(true);
+
+    const parsed = extractSelectionResultSchema.parse(reply.result);
+    expect(parsed.frameId).toBe("10:1");
+    expect(parsed.assets.map((a) => [a.assetKey, a.role])).toEqual([
+      ["g1", "svg"],
+      ["img1", "image"]
+    ]);
+    for (const asset of parsed.assets) {
+      const bytes = Buffer.from(asset.base64, "base64");
+      expect(bytes.length).toBeGreaterThan(0);
+      expect(createHash("sha256").update(bytes).digest("hex")).toBe(asset.sha256);
+    }
+    // The ref PNG stayed inline and still decodes to the PNG magic bytes.
+    const ref = Buffer.from(parsed.refPngBase64, "base64");
+    expect([...ref.subarray(0, 4)]).toEqual([137, 80, 78, 71]);
+
+    const tree = JSON.stringify(parsed.rawTree);
+    expect(tree).toContain('"hasImageFill":true');
+    expect(parsed.cssFailures).toBe(1);
+  });
+
+  it("moves an oversized ref PNG to pendingRef instead of dropping the small assets", async () => {
+    const { reply } = await runInSandbox("heavy");
+    expect(reply.ok).toBe(true);
+    const parsed = extractSelectionResultSchema.parse(reply.result);
+    expect(parsed.pendingRef).toBe(true);
+    expect(parsed.refPngBase64).toBe("");
+    expect(parsed.pendingAssetIds).toEqual(["g1", "img1"]);
+  });
+});

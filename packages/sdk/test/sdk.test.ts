@@ -152,7 +152,7 @@ describe("sdk", () => {
   });
 
   it("starts and stops a bridge", async () => {
-    const { port, token, stop } = await serveBridge({});
+    const { port, token, stop } = await serveBridge({ port: 0 });
     bridges.push({ stop });
     const res = await fetch(`http://127.0.0.1:${port}/health`);
     expect(res.status).toBe(200);

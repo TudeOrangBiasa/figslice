@@ -17,17 +17,18 @@ export type PreflightIssue = {
   suggestion: string;
 };
 
-const CONTAINER_TYPES: ReadonlySet<string> = new Set([
-  "FRAME",
-  "GROUP",
-  "COMPONENT",
-  "COMPONENT_SET",
-  "INSTANCE"
-]);
+const CONTAINER_TYPES: Readonly<Record<string, true>> = {
+  FRAME: true,
+  GROUP: true,
+  COMPONENT: true,
+  COMPONENT_SET: true,
+  INSTANCE: true
+};
 
 const GENERIC_NAME_RE = /^(Frame|Rectangle|Ellipse|Group|Vector|Text|Component|Instance)\s*\d+$/;
 
 const ROW_TOLERANCE_PX = 4;
+const GEOMETRY_TOLERANCE_PX = 1;
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -59,6 +60,13 @@ function aligned(values: number[]): boolean {
   return values.every((v) => Math.abs(v - first) <= ROW_TOLERANCE_PX);
 }
 
+/** Uniform gap, or undefined when the spacing is irregular enough that reflow would shift pixels. */
+function uniformGap(values: number[]): number | undefined {
+  const first = values[0];
+  if (first === undefined) return undefined;
+  return values.every((v) => Math.abs(v - first) <= GEOMETRY_TOLERANCE_PX) ? first : undefined;
+}
+
 /** Audit a selection for Auto Layout health. Pure: runs on mocks and real nodes alike. */
 export function auditPreflight(selection: readonly AuditNode[]): { clean: boolean; issues: PreflightIssue[] } {
   const issues: PreflightIssue[] = [];
@@ -73,7 +81,12 @@ export function auditPreflight(selection: readonly AuditNode[]): { clean: boolea
         });
       }
       const kids = node.children ?? [];
-      if (CONTAINER_TYPES.has(node.type) && kids.length >= 2 && node.layoutMode !== "HORIZONTAL" && node.layoutMode !== "VERTICAL") {
+      if (
+        CONTAINER_TYPES[node.type] === true &&
+        kids.length >= 2 &&
+        node.layoutMode !== "HORIZONTAL" &&
+        node.layoutMode !== "VERTICAL"
+      ) {
         issues.push({
           nodeId: node.id,
           nodeName: node.name,
@@ -106,30 +119,38 @@ export function auditPreflight(selection: readonly AuditNode[]): { clean: boolea
   return { clean: issues.length === 0, issues };
 }
 
-export type FixPlan = Array<{ nodeId: string; mode: "HORIZONTAL" | "VERTICAL" }>;
+export type FixPlanStep = {
+  nodeId: string;
+  mode: "HORIZONTAL" | "VERTICAL";
+  itemSpacing: number;
+  padding: [top: number, right: number, bottom: number, left: number];
+};
 
 /**
- * Plan a one-undo-step Auto Layout fix: children sharing a row centerline
- * become HORIZONTAL, children sharing a column centerline become VERTICAL.
+ * Plan a one-undo-step Auto Layout wrap that reproduces the current pixels:
+ * layer order must match visual order, gaps and insets must be uniform, and
+ * children must be centered on the container's cross axis. Anything else is
+ * skipped, because Figma would reflow it into a different layout.
  */
-export function planPreflightFix(selection: readonly AuditNode[]): FixPlan {
-  const plan: FixPlan = [];
+export function planPreflightFix(selection: readonly AuditNode[]): FixPlanStep[] {
+  const plan: FixPlanStep[] = [];
   const walk = (nodes: readonly AuditNode[]) => {
     for (const node of nodes) {
+      const container = node.absoluteBoundingBox;
       const placed = (node.children ?? []).flatMap((k) => {
         const p = place(k);
         return p === undefined ? [] : [p];
       });
       if (
-        CONTAINER_TYPES.has(node.type) &&
+        container !== undefined &&
+        container !== null &&
+        CONTAINER_TYPES[node.type] === true &&
         placed.length >= 2 &&
         node.layoutMode !== "HORIZONTAL" &&
         node.layoutMode !== "VERTICAL"
       ) {
-        const rows = aligned(placed.map((k) => k.box.y + k.box.height / 2));
-        const cols = aligned(placed.map((k) => k.box.x + k.box.width / 2));
-        if (rows && !cols) plan.push({ nodeId: node.id, mode: "HORIZONTAL" });
-        else if (cols && !rows) plan.push({ nodeId: node.id, mode: "VERTICAL" });
+        const step = planAxis(node, container, placed);
+        if (step !== undefined) plan.push(step);
       }
       walk(node.children ?? []);
     }
@@ -138,8 +159,57 @@ export function planPreflightFix(selection: readonly AuditNode[]): FixPlan {
   return plan;
 }
 
+function planAxis(node: AuditNode, container: Box, placed: Placed[]): FixPlanStep | undefined {
+  const rowCenters = placed.map((p) => p.box.y + p.box.height / 2);
+  const colCenters = placed.map((p) => p.box.x + p.box.width / 2);
+  const containerCenterY = container.y + container.height / 2;
+  const containerCenterX = container.x + container.width / 2;
+
+  const isRow =
+    aligned(rowCenters) &&
+    Math.abs((rowCenters[0] ?? containerCenterY) - containerCenterY) <= GEOMETRY_TOLERANCE_PX &&
+    placed.every((p, i) => i === 0 || p.box.x > (placed[i - 1]?.box.x ?? p.box.x));
+  const isColumn =
+    aligned(colCenters) &&
+    Math.abs((colCenters[0] ?? containerCenterX) - containerCenterX) <= GEOMETRY_TOLERANCE_PX &&
+    placed.every((p, i) => i === 0 || p.box.y > (placed[i - 1]?.box.y ?? p.box.y));
+  if (isRow === isColumn) return undefined;
+
+  if (isRow) {
+    const gaps = placed.slice(1).map((p, i) => p.box.x - ((placed[i]?.box.x ?? 0) + (placed[i]?.box.width ?? 0)));
+    const gap = uniformGap(gaps);
+    if (gap === undefined) return undefined;
+    const first = placed[0];
+    const last = placed[placed.length - 1];
+    if (first === undefined || last === undefined) return undefined;
+    const left = first.box.x - container.x;
+    const right = container.x + container.width - (last.box.x + last.box.width);
+    if (left < -GEOMETRY_TOLERANCE_PX || right < -GEOMETRY_TOLERANCE_PX) return undefined;
+    return { nodeId: node.id, mode: "HORIZONTAL", itemSpacing: gap, padding: [0, right, 0, left] };
+  }
+
+  const gaps = placed.slice(1).map((p, i) => p.box.y - ((placed[i]?.box.y ?? 0) + (placed[i]?.box.height ?? 0)));
+  const gap = uniformGap(gaps);
+  if (gap === undefined) return undefined;
+  const first = placed[0];
+  const last = placed[placed.length - 1];
+  if (first === undefined || last === undefined) return undefined;
+  const top = first.box.y - container.y;
+  const bottom = container.y + container.height - (last.box.y + last.box.height);
+  if (top < -GEOMETRY_TOLERANCE_PX || bottom < -GEOMETRY_TOLERANCE_PX) return undefined;
+  return { nodeId: node.id, mode: "VERTICAL", itemSpacing: gap, padding: [top, 0, bottom, 0] };
+}
+
 /** Minimal Figma surface the fix needs. The real PluginAPI satisfies it structurally. */
-export type FixTarget = { layoutMode: string; itemSpacing: number };
+export type FixTarget = {
+  layoutMode: string;
+  itemSpacing: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  counterAxisAlignItems: string;
+};
 
 export type FixApi = {
   commitUndo(): void;
@@ -148,7 +218,7 @@ export type FixApi = {
 
 /** Apply a fix plan, then commit one undo step. Returns counts for the RPC result. */
 export function applyPreflightFix(
-  plan: FixPlan,
+  plan: readonly FixPlanStep[],
   api: FixApi
 ): { fixedCount: number; skippedIds: string[] } {
   let fixedCount = 0;
@@ -159,8 +229,14 @@ export function applyPreflightFix(
       skippedIds.push(step.nodeId);
       continue;
     }
+    const [top, right, bottom, left] = step.padding;
     target.layoutMode = step.mode;
-    target.itemSpacing = 0;
+    target.itemSpacing = step.itemSpacing;
+    target.paddingTop = top;
+    target.paddingRight = right;
+    target.paddingBottom = bottom;
+    target.paddingLeft = left;
+    target.counterAxisAlignItems = "CENTER";
     fixedCount += 1;
   }
   api.commitUndo();

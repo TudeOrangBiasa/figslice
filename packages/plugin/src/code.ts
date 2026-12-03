@@ -1,4 +1,6 @@
-import { applyPreflightFix, auditPreflight, planPreflightFix } from "./preflight.js";
+import { isIconContainer, isIconNodeType, type AssetRole } from "@figslice/protocol";
+import { sha256Hex, toBase64 } from "./codec.js";
+import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
 import { serializeTree } from "./serialize.js";
 
 type UiRequest = {
@@ -6,21 +8,6 @@ type UiRequest = {
   method: "ping" | "getSelectionMeta" | "preflightAudit" | "preflightFix" | "extractSelection" | "exportNodeAsset";
   params: Record<string, unknown>;
 };
-
-function chunkedBase64(bytes: Uint8Array): string {
-  let s = "";
-  const CHUNK = 8192;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    s += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(s);
-}
-
-function sha256hex(bytes: Uint8Array): Promise<string> {
-  return crypto.subtle.digest("SHA-256", bytes as BufferSource).then((digest) => {
-    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  });
-}
 
 function isExportable(node: BaseNode): node is SceneNode & ExportMixin {
   return "exportAsync" in node && node.exportAsync instanceof Function;
@@ -37,24 +24,48 @@ function selectionMeta() {
   }));
 }
 
-function collectExportables(root: SceneNode): Array<SceneNode & ExportMixin> {
-  const out: Array<SceneNode & ExportMixin> = [];
+type Exportable = { node: SceneNode & ExportMixin; role: AssetRole };
+
+/**
+ * Collect nodes the sliver needs as binaries. An icon container (group whose
+ * children are all vector primitives) exports as ONE svg under the container id,
+ * which is the id the pruner keeps after collapsing it.
+ */
+function collectExportables(root: SceneNode): Exportable[] {
+  const out: Exportable[] = [];
   const walk = (node: SceneNode) => {
     if ((node.type === "VECTOR" || node.type === "BOOLEAN_OPERATION") && isExportable(node)) {
       out.push(node);
     }
-    if ("children" in node) {
-      for (const kid of node.children as SceneNode[]) walk(kid);
+    if (isIconNodeType(node.type) && isExportable(node)) {
+      out.push({ node, role: "svg" });
+      return;
     }
   };
   walk(root);
   return out;
 }
 
-/** LayoutMixin nodes expose writable layoutMode and itemSpacing; other nodes are skipped. */
-function asLayoutNode(found: BaseNode | null): { layoutMode: string; itemSpacing: number } | undefined {
-  if (found === null || !("layoutMode" in found) || !("itemSpacing" in found)) return undefined;
-  const target = found as BaseNode & { layoutMode: string; itemSpacing: number };
+/** LayoutMixin nodes expose writable layout fields; other nodes are skipped. */
+function asLayoutNode(found: BaseNode | null): FixTarget | undefined {
+  if (
+    found === null ||
+    !("layoutMode" in found) ||
+    !("itemSpacing" in found) ||
+    !("paddingTop" in found) ||
+    !("counterAxisAlignItems" in found)
+  ) {
+    return undefined;
+  }
+  const target = found as BaseNode & {
+    layoutMode: string;
+    itemSpacing: number;
+    paddingTop: number;
+    paddingRight: number;
+    paddingBottom: number;
+    paddingLeft: number;
+    counterAxisAlignItems: string;
+  };
   return {
     get layoutMode() {
       return target.layoutMode;
@@ -67,6 +78,36 @@ function asLayoutNode(found: BaseNode | null): { layoutMode: string; itemSpacing
     },
     set itemSpacing(v: number) {
       target.itemSpacing = v;
+    },
+    get paddingTop() {
+      return target.paddingTop;
+    },
+    set paddingTop(v: number) {
+      target.paddingTop = v;
+    },
+    get paddingRight() {
+      return target.paddingRight;
+    },
+    set paddingRight(v: number) {
+      target.paddingRight = v;
+    },
+    get paddingBottom() {
+      return target.paddingBottom;
+    },
+    set paddingBottom(v: number) {
+      target.paddingBottom = v;
+    },
+    get paddingLeft() {
+      return target.paddingLeft;
+    },
+    set paddingLeft(v: number) {
+      target.paddingLeft = v;
+    },
+    get counterAxisAlignItems() {
+      return target.counterAxisAlignItems;
+    },
+    set counterAxisAlignItems(v: string) {
+      target.counterAxisAlignItems = v;
     }
   };
 }
@@ -88,18 +129,27 @@ function countNodes(tree: RawTree): number {
   return n;
 }
 
+type WireAsset = { assetKey: string; role: AssetRole; mime: string; base64: string; sha256: string };
+
 type ExtractError = { error: { code: string; message: string } };
 type ExtractOk = {
   result: {
+    frameId: string;
     frameName: string;
     viewport: { width: number; height: number };
     scale: 1 | 2;
     rawTree: unknown;
     refPngBase64: string;
-    assets: Array<{ assetKey: string; mime: string; base64: string; sha256: string }>;
+    assets: WireAsset[];
     pendingAssetIds?: string[];
+    pendingRef?: boolean;
+    cssFailures?: number;
   };
 };
+
+function flattenedSize(tree: unknown, ref: string, assets: readonly WireAsset[]): number {
+  return JSON.stringify(tree).length + ref.length + assets.reduce((sum, a) => sum + a.base64.length, 0);
+}
 
 async function extractSelection(
   scale: 1 | 2,
@@ -117,7 +167,9 @@ async function extractSelection(
   if (root === undefined || !isExportable(root)) {
     return { error: { code: "INVALID_PARAMS", message: "Selected node cannot be exported." } };
   }
-  const rawTree = await serializeTree(root);
+
+  const stats = { cssFailures: 0 };
+  const rawTree = await serializeTree(root, stats);
   if (countNodes(rawTree) > maxNodes) {
     return {
       error: {
@@ -126,37 +178,52 @@ async function extractSelection(
       }
     };
   }
+
   const refBytes = await root.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
-  const refPngBase64 = chunkedBase64(refBytes);
-  const assets: Array<{ assetKey: string; mime: string; base64: string; sha256: string }> = [];
+  let refPngBase64 = toBase64(refBytes);
+
+  const assets: WireAsset[] = [];
   if (includeAssets) {
-    for (const v of collectExportables(root).slice(0, 50)) {
-      const bytes = await v.exportAsync({ format: "SVG" });
+    for (const { node, role } of collectExportables(root)) {
+      const bytes =
+        role === "svg"
+          ? await node.exportAsync({ format: "SVG" })
+          : await node.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: 1 } });
       assets.push({
-        assetKey: v.id,
-        mime: "image/svg+xml",
-        base64: chunkedBase64(bytes),
-        sha256: await sha256hex(bytes)
+        assetKey: node.id,
+        role,
+        mime: role === "svg" ? "image/svg+xml" : "image/png",
+        base64: toBase64(bytes),
+        sha256: sha256Hex(bytes)
       });
     }
   }
-  const pendingAssetIds: string[] = [];
-  const payloadBytes = JSON.stringify(rawTree).length + refPngBase64.length + assets.reduce((s, a) => s + a.base64.length, 0);
-  if (payloadBytes > HEAVY_PAYLOAD_BYTES) {
-    for (const a of assets) {
-      pendingAssetIds.push(a.assetKey);
-      a.base64 = "";
+
+  // Over budget, drop the refetchable bytes first. The ref PNG has its own
+  // pending flag because an oversized frame cannot be re-requested per asset.
+  let pendingAssetIds: string[] | undefined;
+  let pendingRef = false;
+  if (flattenedSize(rawTree, refPngBase64, assets) > HEAVY_PAYLOAD_BYTES) {
+    pendingAssetIds = assets.map((a) => a.assetKey);
+    for (const a of assets) a.base64 = "";
+    if (flattenedSize(rawTree, refPngBase64, assets) > HEAVY_PAYLOAD_BYTES) {
+      refPngBase64 = "";
+      pendingRef = true;
     }
   }
+
   return {
     result: {
+      frameId: root.id,
       frameName: root.name,
       viewport: { width: root.width, height: root.height },
       scale,
       rawTree,
       refPngBase64,
       assets,
-      ...(pendingAssetIds.length > 0 ? { pendingAssetIds } : {})
+      ...(pendingAssetIds === undefined ? {} : { pendingAssetIds }),
+      ...(pendingRef ? { pendingRef } : {}),
+      ...(stats.cssFailures > 0 ? { cssFailures: stats.cssFailures } : {})
     }
   };
 }
@@ -201,12 +268,9 @@ figma.ui.onmessage = async (msg: UiRequest) => {
       case "extractSelection": {
         const scale = msg.params["scale"] === 2 ? 2 : 1;
         const includeAssets = msg.params["includeAssets"] !== false;
+        const requested = msg.params["maxNodes"];
         const maxNodes =
-          typeof msg.params["maxNodes"] === "number" &&
-          Number.isInteger(msg.params["maxNodes"]) &&
-          (msg.params["maxNodes"] as number) > 0
-            ? (msg.params["maxNodes"] as number)
-            : DEFAULT_MAX_NODES;
+          typeof requested === "number" && Number.isInteger(requested) && requested > 0 ? requested : DEFAULT_MAX_NODES;
         const out = await extractSelection(scale, includeAssets, maxNodes);
         if ("error" in out) reply({ ok: false, error: out.error });
         else reply({ ok: true, result: out.result });
@@ -224,14 +288,18 @@ figma.ui.onmessage = async (msg: UiRequest) => {
           reply({ ok: false, error: { code: "INVALID_PARAMS", message: `Node ${nodeId} cannot be exported.` } });
           break;
         }
-        const bytes = await found.exportAsync({ format });
+        const scale = msg.params["scale"] === 2 ? 2 : 1;
+        const bytes =
+          format === "PNG"
+            ? await found.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } })
+            : await found.exportAsync({ format: "SVG" });
         reply({
           ok: true,
           result: {
             assetKey: nodeId,
             mime: format === "SVG" ? "image/svg+xml" : "image/png",
-            base64: chunkedBase64(bytes),
-            sha256: await sha256hex(bytes)
+            base64: toBase64(bytes),
+            sha256: sha256Hex(bytes)
           }
         });
         break;
@@ -241,7 +309,10 @@ figma.ui.onmessage = async (msg: UiRequest) => {
       }
     }
   } catch (err) {
-    reply({ ok: false, error: { code: "RPC_TIMEOUT", message: err instanceof Error ? err.message : "Plugin failure." } });
+    reply({
+      ok: false,
+      error: { code: "PLUGIN_ERROR", message: err instanceof Error ? err.message : "Plugin failure." }
+    });
   }
 };
 

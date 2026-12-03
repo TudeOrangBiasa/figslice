@@ -56,7 +56,7 @@ describe("pricing-card golden fixture", () => {
   it("collects the icon for export and links the asset path back", () => {
     const pruned = pruneTree(loadFixture());
     const assets = collectAssetNodes(pruned);
-    expect(assets).toEqual([{ id: "10:5", name: "CheckIcon", ext: "svg" }]);
+    expect(assets).toEqual([{ id: "10:5", name: "CheckIcon", ext: "svg", role: "svg" }]);
     attachAssets(pruned, new Map([["10:5", "assets/check-icon-a1b2c3d4.svg"]]));
     const icon = (pruned.children ?? []).find((c) => c.name === "CheckIcon");
     expect(icon?.assetPath).toBe("assets/check-icon-a1b2c3d4.svg");

@@ -4,15 +4,35 @@ import {
   auditPreflight,
   planPreflightFix,
   type AuditNode,
-  type FixApi
+  type FixApi,
+  type FixTarget
 } from "../src/index.js";
 
 function frame(id: string, name: string, kids: AuditNode[], layoutMode?: string): AuditNode {
-  return { id, name, type: "FRAME", layoutMode, absoluteBoundingBox: { x: 0, y: 0, width: 300, height: 200 }, children: kids };
+  return {
+    id,
+    name,
+    type: "FRAME",
+    layoutMode,
+    absoluteBoundingBox: { x: 0, y: 0, width: 300, height: 200 },
+    children: kids
+  };
 }
 
 function rect(id: string, name: string, x: number, y: number, w = 50, h = 50): AuditNode {
   return { id, name, type: "RECTANGLE", absoluteBoundingBox: { x, y, width: w, height: h } };
+}
+
+function target(): FixTarget {
+  return {
+    layoutMode: "NONE",
+    itemSpacing: 8,
+    paddingTop: 4,
+    paddingRight: 4,
+    paddingBottom: 4,
+    paddingLeft: 4,
+    counterAxisAlignItems: "MIN"
+  };
 }
 
 describe("auditPreflight", () => {
@@ -28,7 +48,7 @@ describe("auditPreflight", () => {
 
   it("names every issue for getter-backed Figma nodes", () => {
     // Live Figma nodes expose `name` as a prototype getter, so spreading one
-    // keeps `id` but drops `name` — the overlap rule used to emit undefined.
+    // keeps `id` but drops `name`; the overlap rule used to emit undefined.
     class GetterNode implements AuditNode {
       readonly type = "RECTANGLE";
       constructor(
@@ -41,16 +61,10 @@ describe("auditPreflight", () => {
       }
     }
     const selection: AuditNode[] = [
-      {
-        id: "1:1",
-        name: "Row",
-        type: "FRAME",
-        absoluteBoundingBox: { x: 0, y: 0, width: 300, height: 200 },
-        children: [
-          new GetterNode("1:2", { x: 0, y: 0, width: 50, height: 50 }, "A"),
-          new GetterNode("1:3", { x: 25, y: 25, width: 50, height: 50 }, "B")
-        ]
-      }
+      frame("1:1", "Row", [
+        new GetterNode("1:2", { x: 0, y: 0, width: 50, height: 50 }, "A"),
+        new GetterNode("1:3", { x: 25, y: 25, width: 50, height: 50 }, "B")
+      ])
     ];
     const { issues } = auditPreflight(selection);
     expect(issues.map((i) => i.rule)).toContain("OVERLAPPING_SIBLINGS");
@@ -66,31 +80,47 @@ describe("auditPreflight", () => {
 });
 
 describe("planPreflightFix", () => {
-  it("plans HORIZONTAL for a shared row centerline", () => {
+  it("plans a row and keeps the real gap and insets", () => {
     const selection = [
-      frame("1:1", "Row", [rect("1:2", "A", 0, 0, 40, 40), rect("1:3", "B", 48, 1, 40, 40)])
+      frame("1:1", "Row", [rect("1:2", "A", 20, 80, 60, 40), rect("1:3", "B", 92, 80, 60, 40)])
     ];
-    expect(planPreflightFix(selection)).toEqual([{ nodeId: "1:1", mode: "HORIZONTAL" }]);
+    expect(planPreflightFix(selection)).toEqual([
+      { nodeId: "1:1", mode: "HORIZONTAL", itemSpacing: 12, padding: [0, 148, 0, 20] }
+    ]);
   });
 
-  it("plans VERTICAL for a shared column centerline", () => {
+  it("plans a column and keeps the real gap and insets", () => {
     const selection = [
       frame("1:1", "Col", [rect("1:2", "A", 0, 0, 40, 40), rect("1:3", "B", 1, 48, 40, 40)])
     ];
     expect(planPreflightFix(selection)).toEqual([{ nodeId: "1:1", mode: "VERTICAL" }]);
   });
 
-  it("skips ambiguous diagonal layouts", () => {
+  it("skips irregular gaps because reflow would move pixels", () => {
     const selection = [
       frame("1:1", "Mess", [rect("1:2", "A", 0, 0, 40, 40), rect("1:3", "B", 60, 60, 40, 40)])
+    ];
+    expect(planPreflightFix(selection)).toEqual([]);
+  });
+
+  it("skips layer order that contradicts visual order", () => {
+    const selection = [
+      frame("1:1", "Reversed", [rect("1:2", "B", 92, 80, 60, 40), rect("1:3", "A", 20, 80, 60, 40)])
+    ];
+    expect(planPreflightFix(selection)).toEqual([]);
+  });
+
+  it("skips children that are not centered on the container cross axis", () => {
+    const selection = [
+      frame("1:1", "TopAligned", [rect("1:2", "A", 20, 0, 60, 40), rect("1:3", "B", 92, 0, 60, 40)])
     ];
     expect(planPreflightFix(selection)).toEqual([]);
   });
 });
 
 describe("applyPreflightFix", () => {
-  it("applies inside one undo step and reports skips", () => {
-    const targets = new Map([["1:1", { layoutMode: "NONE", itemSpacing: 8 }]]);
+  it("applies geometry in one undo step and reports skips", () => {
+    const targets = new Map<string, FixTarget>([["1:1", target()]]);
     let undos = 0;
     const api: FixApi = {
       commitUndo: () => {
@@ -99,11 +129,22 @@ describe("applyPreflightFix", () => {
       findNode: (id) => targets.get(id)
     };
     const out = applyPreflightFix(
-      [{ nodeId: "1:1", mode: "HORIZONTAL" }, { nodeId: "9:9", mode: "VERTICAL" }],
+      [
+        { nodeId: "1:1", mode: "HORIZONTAL", itemSpacing: 12, padding: [0, 148, 0, 20] },
+        { nodeId: "9:9", mode: "VERTICAL", itemSpacing: 0, padding: [0, 0, 0, 0] }
+      ],
       api
     );
     expect(out).toEqual({ fixedCount: 1, skippedIds: ["9:9"] });
     expect(undos).toBe(1);
-    expect(targets.get("1:1")).toEqual({ layoutMode: "HORIZONTAL", itemSpacing: 0 });
+    expect(targets.get("1:1")).toEqual({
+      layoutMode: "HORIZONTAL",
+      itemSpacing: 12,
+      paddingTop: 0,
+      paddingRight: 148,
+      paddingBottom: 0,
+      paddingLeft: 20,
+      counterAxisAlignItems: "CENTER"
+    });
   });
 });
