@@ -17,7 +17,7 @@ describe("plugin static gate", () => {
     const manifest = JSON.parse(await readFile(join(DIST, "manifest.json"), "utf8")) as {
       editorType?: unknown;
       documentAccess?: unknown;
-      networkAccess?: { allowedDomains?: string[] };
+      networkAccess?: { allowedDomains?: string[]; reasoning?: unknown };
     };
     // Figma rejects manifests without editorType at import time.
     expect(Array.isArray(manifest.editorType) && manifest.editorType.includes("figma")).toBe(true);
@@ -26,5 +26,7 @@ describe("plugin static gate", () => {
     expect(domains).toEqual(["http://localhost:3891", "ws://localhost:3891"]);
     // Figma's validator accepts hostnames only; an IP literal fails the import.
     expect(domains.some((d) => /\d+\.\d+\.\d+\.\d+/.test(d))).toBe(false);
+    // Figma requires reasoning when allowedDomains includes local servers.
+    expect(typeof manifest.networkAccess?.reasoning === "string" && manifest.networkAccess.reasoning.length > 0).toBe(true);
   });
 });
