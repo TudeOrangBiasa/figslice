@@ -13,6 +13,7 @@ export type SerializableNode = {
   paddingBottom?: number;
   paddingLeft?: number;
   characters?: string;
+  fills?: unknown;
   boundVariables?: Record<string, unknown>;
   getCSSAsync?: () => Promise<Record<string, string>>;
   exportAsync?: (opts: { format: "PNG" | "SVG"; scale?: number }) => Promise<Uint8Array>;
@@ -51,6 +52,18 @@ export async function maybeYield(now = Date.now()): Promise<void> {
   }
 }
 
+/** Figma returns `Paint[] | figma.mixed`; only a real array can carry an image paint. */
+export function hasVisibleImageFill(fills: unknown): boolean {
+  return (
+    Array.isArray(fills) &&
+    fills.some((paint) => {
+      if (typeof paint !== "object" || paint === null) return false;
+      const p = paint as { type?: unknown; visible?: unknown };
+      return p.type === "IMAGE" && p.visible !== false;
+    })
+  );
+}
+
 async function serializeOne(node: SerializableNode, stats: SerializeStats): Promise<SerializedNode> {
   await maybeYield();
   const out: SerializedNode = { id: node.id, name: node.name, type: node.type };
@@ -66,6 +79,7 @@ async function serializeOne(node: SerializableNode, stats: SerializeStats): Prom
   if (node.paddingBottom !== undefined) out.paddingBottom = node.paddingBottom;
   if (node.paddingLeft !== undefined) out.paddingLeft = node.paddingLeft;
   if (node.characters !== undefined) out.characters = node.characters;
+  if (hasVisibleImageFill(node.fills)) out.hasImageFill = true;
   if (node.boundVariables !== undefined) out.boundVariables = node.boundVariables;
   if (node.getCSSAsync !== undefined) {
     try {

@@ -1,3 +1,4 @@
+/* global process */
 // Runs the built plugin bundle in an environment shaped like Figma's main-thread
 // sandbox: no browser globals, and nodes whose `name` is a prototype getter.
 import { readFileSync } from "node:fs";

@@ -91,7 +91,10 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
     // field would otherwise decode to an empty file on disk.
     if (pending.has(node.id)) {
       const got = exportNodeAssetResultSchema.parse(
-        await client.call("exportNodeAsset", { nodeId: node.id, format: "SVG" })
+        await client.call("exportNodeAsset", {
+          nodeId: node.id,
+          format: node.role === "svg" ? "SVG" : "PNG"
+        })
       );
       fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: got.base64 });
       continue;
@@ -125,8 +128,14 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
   const checked = prunedDesignSpecSchema.parse(spec);
   const specPath = join(opts.outDir, "spec.json");
   await writeFile(specPath, JSON.stringify(checked, null, 2));
+  const refBase64 =
+    parsed.pendingRef === true
+      ? exportNodeAssetResultSchema.parse(
+          await client.call("exportNodeAsset", { nodeId: parsed.frameId, format: "PNG", scale: parsed.scale })
+        ).base64
+      : parsed.refPngBase64;
   const refPath = join(opts.outDir, "ref.png");
-  await writeFile(refPath, Buffer.from(parsed.refPngBase64, "base64"));
+  await writeFile(refPath, Buffer.from(refBase64, "base64"));
   return { specPath, refPath, assetPaths: written, root };
 }
 

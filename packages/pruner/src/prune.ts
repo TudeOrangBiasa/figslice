@@ -1,15 +1,15 @@
-import type { PrunedNode } from "@figslice/protocol";
-import { ICON_TYPES, clusterIcons } from "./icons.js";
+import { isIconNodeType, type PrunedNode } from "@figslice/protocol";
+import { collapseIconContainers } from "./icons.js";
 import type { RawNode } from "./types.js";
 
-const CONTAINER_TYPES: ReadonlySet<string> = new Set([
-  "FRAME",
-  "GROUP",
-  "COMPONENT",
-  "COMPONENT_SET",
-  "INSTANCE",
-  "SECTION"
-]);
+const CONTAINER_TYPES: Readonly<Record<string, true>> = {
+  FRAME: true,
+  GROUP: true,
+  COMPONENT: true,
+  COMPONENT_SET: true,
+  INSTANCE: true,
+  SECTION: true
+};
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -51,17 +51,17 @@ function hasOpaqueFill(node: RawNode): boolean {
   return typeof bg === "string" && /^#[0-9a-fA-F]{6}$/.test(bg.trim());
 }
 
-function toRole(type: string): PrunedNode["role"] {
-  if (type === "TEXT") return "text";
-  if (ICON_TYPES.has(type)) return "svg";
-  if (type === "IMAGE") return "image";
-  if (CONTAINER_TYPES.has(type)) return "container";
+function toRole(node: RawNode): PrunedNode["role"] {
+  if (node.type === "TEXT") return "text";
+  if (isIconNodeType(node.type)) return "svg";
+  if (node.type === "IMAGE" || node.hasImageFill === true) return "image";
+  if (CONTAINER_TYPES[node.type] === true) return "container";
   return "shape";
 }
 
 /** Single-child unstyled wrapper: contributes nothing, flatten it away. */
 function isFlattenable(node: RawNode): boolean {
-  if (!CONTAINER_TYPES.has(node.type)) return false;
+  if (CONTAINER_TYPES[node.type] !== true) return false;
   if ((node.children?.length ?? 0) !== 1) return false;
   if (node.characters !== undefined || node.assetHash !== undefined) return false;
   return Object.keys(node.css ?? {}).length === 0;
@@ -85,7 +85,7 @@ function convert(node: RawNode, ox: number, oy: number): PrunedNode | null {
   const pruned: PrunedNode = {
     id: node.id,
     name: node.name,
-    role: toRole(node.type),
+    role: toRole(node),
     box: {
       x: round2(box.x - ox),
       y: round2(box.y - oy),
@@ -103,7 +103,7 @@ function convert(node: RawNode, ox: number, oy: number): PrunedNode | null {
 }
 
 function convertChildren(node: RawNode, ox: number, oy: number): PrunedNode[] {
-  const clustered = clusterIcons((node.children ?? []).filter(isVisible));
+  const clustered = collapseIconContainers((node.children ?? []).filter(isVisible));
   const kept = stripOccluded(clustered);
   const out: PrunedNode[] = [];
   for (const kid of kept) {

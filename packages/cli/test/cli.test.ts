@@ -106,12 +106,13 @@ describe("figslice cli", () => {
             reqId: msg.reqId,
             ok: true,
             result: {
+              frameId: "10:1",
               frameName: "PricingCard",
               viewport: { width: 320, height: 220 },
               scale: 1,
               rawTree: pricingRaw,
               refPngBase64: refPng.toString("base64"),
-              assets: [{ assetKey: "10:5", mime: "image/svg+xml", base64: svg, sha256: "b".repeat(64) }]
+              assets: [{ assetKey: "10:5", role: "svg", mime: "image/svg+xml", base64: svg, sha256: "b".repeat(64) }]
             }
           })
         );

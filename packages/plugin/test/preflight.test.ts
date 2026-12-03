@@ -91,14 +91,20 @@ describe("planPreflightFix", () => {
 
   it("plans a column and keeps the real gap and insets", () => {
     const selection = [
-      frame("1:1", "Col", [rect("1:2", "A", 0, 0, 40, 40), rect("1:3", "B", 1, 48, 40, 40)])
+      frame("1:1", "Col", [rect("1:2", "A", 130, 20, 40, 60), rect("1:3", "B", 130, 92, 40, 60)])
     ];
-    expect(planPreflightFix(selection)).toEqual([{ nodeId: "1:1", mode: "VERTICAL" }]);
+    expect(planPreflightFix(selection)).toEqual([
+      { nodeId: "1:1", mode: "VERTICAL", itemSpacing: 12, padding: [20, 0, 48, 0] }
+    ]);
   });
 
   it("skips irregular gaps because reflow would move pixels", () => {
     const selection = [
-      frame("1:1", "Mess", [rect("1:2", "A", 0, 0, 40, 40), rect("1:3", "B", 60, 60, 40, 40)])
+      frame("1:1", "Mess", [
+        rect("1:2", "A", 20, 80, 60, 40),
+        rect("1:3", "B", 100, 80, 60, 40),
+        rect("1:4", "C", 190, 80, 60, 40)
+      ])
     ];
     expect(planPreflightFix(selection)).toEqual([]);
   });

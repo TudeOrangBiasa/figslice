@@ -1,7 +1,7 @@
 import { isIconContainer, isIconNodeType, type AssetRole } from "@figslice/protocol";
 import { sha256Hex, toBase64 } from "./codec.js";
 import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
-import { serializeTree } from "./serialize.js";
+import { hasVisibleImageFill, serializeTree } from "./serialize.js";
 
 type UiRequest = {
   reqId: string;
@@ -34,13 +34,19 @@ type Exportable = { node: SceneNode & ExportMixin; role: AssetRole };
 function collectExportables(root: SceneNode): Exportable[] {
   const out: Exportable[] = [];
   const walk = (node: SceneNode) => {
-    if ((node.type === "VECTOR" || node.type === "BOOLEAN_OPERATION") && isExportable(node)) {
-      out.push(node);
+    const kids = "children" in node ? (node.children as readonly SceneNode[]) : undefined;
+    if (isIconContainer(node) && isExportable(node)) {
+      out.push({ node, role: "svg" });
+      return;
     }
     if (isIconNodeType(node.type) && isExportable(node)) {
       out.push({ node, role: "svg" });
       return;
     }
+    if ("fills" in node && hasVisibleImageFill(node.fills) && isExportable(node)) {
+      out.push({ node, role: "image" });
+    }
+    if (kids !== undefined) for (const kid of kids) walk(kid);
   };
   walk(root);
   return out;

@@ -208,12 +208,37 @@ describe("rpc schemas", () => {
     );
     expect(
       extractSelectionResultSchema.safeParse({
+        frameId: "10:1",
         frameName: "PricingCard",
         viewport: { width: 320, height: 220 },
         scale: 1,
         rawTree: { id: "10:1" },
         refPngBase64: "aGVsbG8=",
-        assets: [{ assetKey: "k", mime: "image/svg+xml", base64: "aGVsbG8=", sha256: "abc" }]
+        assets: [{ assetKey: "k", role: "svg", mime: "image/svg+xml", base64: "aGVsbG8=", sha256: "abc" }]
+      }).success
+    ).toBe(true);
+    // A blank ref is only legal when the SDK knows to refetch it.
+    expect(
+      extractSelectionResultSchema.safeParse({
+        frameId: "10:1",
+        frameName: "PricingCard",
+        viewport: { width: 320, height: 220 },
+        scale: 1,
+        rawTree: {},
+        refPngBase64: "",
+        assets: []
+      }).success
+    ).toBe(false);
+    expect(
+      extractSelectionResultSchema.safeParse({
+        frameId: "10:1",
+        frameName: "PricingCard",
+        viewport: { width: 320, height: 220 },
+        scale: 1,
+        rawTree: {},
+        refPngBase64: "",
+        assets: [],
+        pendingRef: true
       }).success
     ).toBe(true);
     expect(

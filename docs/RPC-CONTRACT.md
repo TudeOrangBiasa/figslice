@@ -8,7 +8,7 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 
 | Endpoint | Transport | Caller | Required Validation |
 |---|---|---|---|
-| `ws://127.0.0.1:3891/ws` | WebSocket | Figma Plugin UI (`ui.html`) | `Host` is loopback; `Origin` is `null` or Figma sandbox; query/first auth frame carries valid pairing token. |
+| `ws://localhost:3891/ws` | WebSocket | Figma Plugin UI (`ui.html`) | `Host` is loopback; `Origin` is `null` or Figma sandbox; query/first auth frame carries valid pairing token. The UI dials `localhost`, because Figma's manifest validator accepts hostnames, not IP literals. |
 | `POST http://127.0.0.1:3891/rpc` | HTTP JSON | `@figslice/sdk` / `figslice` CLI | `Host` is loopback; `Content-Type: application/json`; `Authorization: Bearer <token>` verified via `crypto.timingSafeEqual`. |
 | `GET http://127.0.0.1:3891/health` | HTTP JSON | SDK / CLI / Plugin UI | `Host` is loopback; returns `{ ok, pluginConnected, sessionId, uptimeMs }` (never exposes token). |
 
@@ -62,13 +62,14 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 | `getSelectionMeta` | SDK → Bridge → Plugin | `{}` | Array of `{ id, name, type, width, height, childCount }` for current selection |
 | `preflightAudit` | SDK → Bridge → Plugin | `{}` | `{ clean: boolean, issues: Array<{ nodeId, nodeName, rule: 'NO_AUTO_LAYOUT' \| 'GENERIC_NAME' \| 'OVERLAPPING_SIBLINGS', suggestion }> }` |
 | `preflightFix` | SDK → Bridge → Plugin | `{ nodeIds?: string[] }` | Applies safe Auto Layout wrapping in 1 undo step (`figma.commitUndo()`); returns `{ fixedCount, skippedIds }` |
-| `extractSelection` | SDK → Bridge → Plugin | `{ scale: 1 \| 2, includeAssets: boolean, maxNodes?: number }` | `{ frameName, viewport, scale, rawTree, refPngBase64, assets: Array<{ assetKey, mime, base64, sha256 }> }` |
-| `exportNodeAsset` | SDK → Bridge → Plugin | `{ nodeId: string, format: 'SVG' \| 'PNG', scale?: 1 \| 2 }` | `{ assetKey, mime, base64, sha256 }` |
+| `extractSelection` | SDK → Bridge → Plugin | `{ scale: 1 \| 2, includeAssets: boolean, maxNodes?: number }` | `{ frameId, frameName, viewport, scale, rawTree, refPngBase64, assets: Array<{ assetKey, role: 'svg' \| 'image', mime, base64, sha256 }>, pendingAssetIds?, pendingRef?, cssFailures? }` |
+| `exportNodeAsset` | SDK → Bridge → Plugin | `{ nodeId: string, format: 'SVG' \| 'PNG', scale?: 1 \| 2 }` | `{ assetKey, mime, base64, sha256 }`. `scale` applies to PNG and must be honored. |
 
 ## 4. Large Binary Payload Handling
 
 - Maximum single WS frame size: **16 MB** (`maxPayload: 16 * 1024 * 1024`).
-- If `extractSelection` payload exceeds **8 MB** (e.g., high-res hero images at `2x`), plugin MUST omit heavy bitmap `base64` fields from the initial tree response, return `pendingAssetIds: string[]`, and let `bridge`/`sdk` fetch each asset sequentially via `exportNodeAsset`.
+- If `extractSelection` payload exceeds **8 MB** (e.g., high-res hero images at `2x`), plugin MUST blank the `base64` of every entry in `assets` (they are all refetchable), return `pendingAssetIds: string[]`, and let `bridge`/`sdk` fetch each asset sequentially via `exportNodeAsset` using its `role` to pick SVG or PNG.
+- If the payload is still over budget after that, plugin MUST also blank `refPngBase64` and set `pendingRef: true`; `sdk` refetches the frame PNG with `exportNodeAsset({ nodeId: frameId, format: 'PNG', scale })`. The node tree itself is never dropped.
 - Every binary payload MUST include a lowercase hex `sha256` checksum computed before/verified after transfer (or verified by `packages/pruner` upon decode).
 
 ## 5. Canonical Error Codes
@@ -83,5 +84,6 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 | `NODE_TOO_LARGE` | `422` | `2` | Node count exceeds `maxNodes` (default `1500`). Slice a narrower section or component. |
 | `RPC_TIMEOUT` | `504` | `2` | Plugin did not respond within `60s` (not marked busy). Restart plugin in Figma. |
 | `INVALID_PARAMS` | `400` | `2` | Zod validation failed on request parameters. |
+| `PLUGIN_ERROR` | `500` | `2` | The plugin threw while serving the request (export failure, sandbox restriction, font missing). The message carries the raw error. |
 | `SELECTOR_NOT_FOUND` | N/A (Verify) | `2` | Playwright could not find target CSS `selector` on the rendered page. |
 | `FONT_LOAD_TIMEOUT` | N/A (Verify) | `2` | `document.fonts.ready` did not settle within `10s`. Verify local dev server font URLs. |

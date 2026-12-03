@@ -76,7 +76,7 @@ AI coding agents executing this repository MUST follow milestones `M1` through `
 
 ### Milestone M4: Local Loopback Bridge & Figma Plugin (`packages/bridge`, `packages/plugin`)
 - **Tasks:** Implement loopback WS + HTTP `/rpc` server with Host/Origin/Bearer security guards and 30s session resume (`packages/bridge`, FR-06, FR-07). Implement Figma plugin sandbox (`code.ts`, `preflight.ts`) with 40ms yielding, `getCSSAsync()`, `exportAsync()`, and minimal `ui.html` + strict loopback `manifest.json` (`packages/plugin`, FR-01 through FR-05).
-- **Gate:** `pnpm --filter @figslice/bridge test` passes security & reconnect tests; `pnpm --filter @figslice/plugin build` compiles cleanly with static check confirming zero non-loopback domains in `manifest.json`.
+- **Gate:** `pnpm --filter @figslice/bridge test` passes security & reconnect tests; `pnpm --filter @figslice/plugin build` compiles cleanly with static check confirming zero non-loopback domains in `manifest.json`; the plugin's sandbox harness (browser globals removed, Figma-shaped nodes) extracts a frame with a decodable ref PNG and a linked SVG plus PNG asset.
 
 ### Milestone M5: Code-Mode SDK, CLI & Agent Skill (`packages/sdk`, `packages/cli`, `skills/`)
 - **Tasks:** Wrap `bridge`, `pruner`, and `verify` into `@figslice/sdk` (FR-17) and build `figslice` CLI (`init`, `serve`, `preflight`, `extract`, `verify`, FR-16). Author `skills/figslice/SKILL.md` and `skills/figslice/references/drift-verdicts.md` (FR-18).

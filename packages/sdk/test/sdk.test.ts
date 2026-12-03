@@ -82,12 +82,13 @@ describe("sdk", () => {
     const { port, token } = await startFakeBridge((m) => {
       if (m.method !== "extractSelection") return undefined;
       return {
+        frameId: "10:1",
         frameName: "PricingCard",
         viewport: { width: 320, height: 220 },
         scale: 1,
         rawTree: pricingRaw,
         refPngBase64: SVG,
-        assets: [{ assetKey: "10:5", mime: "image/svg+xml", base64: SVG, sha256: "a".repeat(64) }]
+        assets: [{ assetKey: "10:5", role: "svg", mime: "image/svg+xml", base64: SVG, sha256: "a".repeat(64) }]
       };
     });
     const outDir = mkdtempSync(join(tmpdir(), "figslice-sdk-extract-"));

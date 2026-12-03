@@ -16,39 +16,17 @@ function unionBounds(boxes: RawBounds[]): RawBounds {
  * The plugin exports that id as a single SVG, so the pruned node and the asset
  * key stay in sync. Returns a new list; inputs are not mutated.
  */
-export function clusterIcons(nodes: RawNode[]): RawNode[] {
-  const out: RawNode[] = [];
-  let run: RawNode[] = [];
-  const flush = () => {
-    if (run.length === 0) return;
-    if (run.length === 1 && run[0] !== undefined) {
-      out.push(run[0]);
-    } else {
-      const first = run[0];
-      if (first !== undefined) {
-        const boxes = run.flatMap((n) => (n.absoluteBoundingBox ? [n.absoluteBoundingBox] : []));
-        out.push({
-          ...first,
-          id: `${first.id}+merged`,
-          name: `${first.name}__icons`,
-          type: "VECTOR",
-          assetHash: undefined,
-          mergedFrom: run.map((n) => n.id),
-          absoluteBoundingBox: boxes.length > 0 ? unionBounds(boxes) : first.absoluteBoundingBox,
-          children: []
-        });
-      }
-    }
-    run = [];
-  };
-  for (const node of nodes) {
-    if (node.visible !== false && ICON_TYPES.has(node.type)) {
-      run.push(node);
-    } else {
-      flush();
-      out.push(node);
-    }
-  }
-  flush();
-  return out;
+export function collapseIconContainers(nodes: readonly RawNode[]): RawNode[] {
+  return nodes.map((node) => {
+    const kids = (node.children ?? []).filter((k) => k.visible !== false);
+    if (!isIconContainer({ type: node.type, children: kids })) return node;
+    const boxes = kids.flatMap((k) => (k.absoluteBoundingBox !== undefined ? [k.absoluteBoundingBox] : []));
+    return {
+      ...node,
+      type: "VECTOR",
+      mergedFrom: kids.map((k) => k.id),
+      absoluteBoundingBox: node.absoluteBoundingBox ?? (boxes.length > 0 ? unionBounds(boxes) : undefined),
+      children: []
+    };
+  });
 }

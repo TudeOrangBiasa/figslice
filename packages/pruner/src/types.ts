@@ -27,6 +27,7 @@ export type RawNode = {
   paddingLeft?: number;
   css?: Record<string, string>;
   characters?: string;
+  hasImageFill?: boolean;
   assetHash?: string;
   fills?: RawFill[];
   mergedFrom?: string[];
