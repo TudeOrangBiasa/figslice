@@ -9,10 +9,12 @@ import {
   preflightFixResultSchema,
   applyEditResultSchema,
   prunedDesignSpecSchema,
+  readNodeResultSchema,
   serializedNodeSchema,
   verifyReportSchema,
   type ApplyEditResult,
   type EditOp,
+  type ReadNodeResult,
   type ErrorCode,
   type PreflightAuditResult,
   type PreflightFixResult,
@@ -44,6 +46,7 @@ export type FigSlice = {
   preflightFix(nodeIds?: string[]): Promise<PreflightFixResult>;
   extractSelection(opts: ExtractOptions): Promise<ExtractResult>;
   applyEdit(ops: EditOp[]): Promise<ApplyEditResult>;
+  readNode(nodeId: string, maxNodes?: number): Promise<ReadNodeResult>;
   verify(opts: VerifyOptions): Promise<VerifyResult>;
 };
 
@@ -114,6 +117,10 @@ export async function createFigSlice(options: FigSliceOptions = {}): Promise<Fig
       call("preflightFix", nodeIds === undefined ? {} : { nodeIds }, (raw) => preflightFixResultSchema.parse(raw)),
     extractSelection: (opts) => extractImpl(client, opts),
     applyEdit: (ops) => call("applyEdit", { ops }, (raw) => applyEditResultSchema.parse(raw)),
+    readNode: (nodeId, maxNodes) =>
+      call("readNode", maxNodes === undefined ? { nodeId } : { nodeId, maxNodes }, (raw) =>
+        readNodeResultSchema.parse(raw)
+      ),
     verify: (opts) => verifyImpl(opts)
   };
 }

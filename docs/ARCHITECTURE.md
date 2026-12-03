@@ -168,10 +168,15 @@ export interface VerifyReport {
 
 ## 5b. Authoring Surface
 
-Canvas writes have two layers. The core loop uses one RPC, `applyEdit`, a
-batch of typed operations (`create`, `update`, `move`, `resize`, `delete`)
-applied in one Figma undo step. For full Figwright parity, `@figslice/sdk`
-also ships a Figwright MCP sidecar client: `createFigwrightToolkit()` spawns
+Canvas access is native and bidirectional. `readNode` returns a raw serialized
+subtree for any node id. `applyEdit` is one RPC carrying a batch of typed
+operations (`create`, `update`, `move`, `resize`, `delete`) applied in one
+Figma undo step. `update` covers name, box, visibility, opacity, fills,
+strokes, stroke weight/alignment, effects (shadows and blurs), text content,
+font, size, line height, letter spacing, text alignment and auto-resize, plus
+auto-layout mode, spacing, padding, alignment, sizing modes, wrap, and
+`clipsContent`. For tools that are not native yet, `@figslice/sdk`
+also ships an optional Figwright MCP sidecar client: `createFigwrightToolkit()` spawns
 `figwright-mcp` over stdio, lists its catalog on demand, and proxies
 `tools/call`. The CLI exposes the same proxy as `figslice figwright tools|call`,
 and `run_script` gets a lazy `figwright` object. The MCP surface stays at two

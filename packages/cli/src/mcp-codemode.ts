@@ -26,7 +26,8 @@ const INSPECT_SDK = {
     preflight: "() => { clean, issues: [{ nodeId, nodeName, rule, suggestion }] }",
     "preflightFix?": "(nodeIds?: string[]) => { fixedCount, skippedIds }",
     extractSelection: "(opts: { outDir, scale?: 1|2, includeAssets?, tokenTables? }) => { specPath, refPath, assetPaths, root, cssFailures }",
-    applyEdit: "(ops: Array<{ op: 'create'|'update'|'move'|'resize'|'delete', ... }>) => { createdIds, updatedIds, deletedIds }",
+    applyEdit: "(ops: Array<{ op: 'create'|'update'|'move'|'resize'|'delete', ... }>) => { createdIds, updatedIds, deletedIds }  // update covers text/fonts, strokes, effects, auto-layout",
+    readNode: "(nodeId: string, maxNodes?: number) => { tree, cssFailures? }  // raw serialized subtree, no pruning",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
     figwright: {

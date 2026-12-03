@@ -15,7 +15,8 @@ All automated tests MUST run **100% offline** via `pnpm test` (Vitest) without r
 
 ## 1b. Authoring (`applyEdit`)
 
-- Unit: every op (`create`, `update`, `move`, `resize`, `delete`) against a mock PluginAPI, one `commitUndo` per call, partial batch committed on failure.
+- Unit: every op (`create`, `update`, `move`, `resize`, `delete`) against a mock PluginAPI, one `commitUndo` per call, partial batch committed on failure. `update` covers text/font/PIL, strokes, shadows/blurs, and auto-layout fields.
+- Unit: `readNode` returns a validated subtree and rejects a missing id.
 - Unit: protocol rejects an empty batch and an unknown op.
 - Live: `figslice` SDK `applyEdit` against the real plugin creates a frame, moves and resizes it, then deletes it, all undoable as one step per call.
 - Sidecar: a fake `figwright-mcp` speaks newline-delimited JSON-RPC over stdio. SDK and CLI tests assert `tools/list`, `tools/call`, `run_script` access through the lazy proxy, pure `--json` stdout, and a clear install message when the binary is missing. The real Figwright plugin remains an operator proof.

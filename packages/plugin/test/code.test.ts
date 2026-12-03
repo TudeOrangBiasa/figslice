@@ -1,5 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { applyEditResultSchema, extractSelectionResultSchema, rpcResponseSchema } from "@figslice/protocol";
+import {
+  applyEditResultSchema,
+  extractSelectionResultSchema,
+  readNodeResultSchema,
+  rpcResponseSchema
+} from "@figslice/protocol";
 
 type Posted = { reqId: string; ok: boolean; result?: unknown; error?: { code: string; message: string } };
 type UiRequest = {
@@ -11,7 +16,8 @@ type UiRequest = {
     | "preflightFix"
     | "extractSelection"
     | "exportNodeAsset"
-    | "applyEdit";
+    | "applyEdit"
+    | "readNode";
   params: Record<string, unknown>;
 };
 
@@ -21,6 +27,7 @@ let commitCount = 0;
 const byId = new Map<string, unknown>();
 const createdNodes: MockSceneNode[] = [];
 const removedIds: string[] = [];
+const fontLoads: string[] = [];
 
 type MockSceneNode = {
   id: string;
@@ -37,6 +44,28 @@ type MockSceneNode = {
   characters: string;
   fontSize: number;
   fontName: { family: string; style: string };
+  lineHeight: unknown;
+  letterSpacing: unknown;
+  textAlignHorizontal: string;
+  textAutoResize: string;
+  strokes: unknown[];
+  strokeWeight: number;
+  strokeAlign: string;
+  effects: Array<Record<string, unknown>>;
+  layoutMode: string;
+  itemSpacing: number;
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  primaryAxisAlignItems: string;
+  counterAxisAlignItems: string;
+  primaryAxisSizingMode: string;
+  counterAxisSizingMode: string;
+  layoutWrap: string;
+  clipsContent: boolean;
+  absoluteBoundingBox: { x: number; y: number; width: number; height: number };
+  getCSSAsync(): Promise<Record<string, string>>;
   resize(width: number, height: number): void;
   remove(): void;
   appendChild(): void;
@@ -59,6 +88,28 @@ function sceneNode(type: string): MockSceneNode {
     characters: "",
     fontSize: 12,
     fontName: { family: "Inter", style: "Regular" },
+    lineHeight: { unit: "AUTO" },
+    letterSpacing: { unit: "PIXELS", value: 0 },
+    textAlignHorizontal: "LEFT",
+    textAutoResize: "NONE",
+    strokes: [],
+    strokeWeight: 1,
+    strokeAlign: "INSIDE",
+    effects: [],
+    layoutMode: "NONE",
+    itemSpacing: 0,
+    paddingTop: 0,
+    paddingRight: 0,
+    paddingBottom: 0,
+    paddingLeft: 0,
+    primaryAxisAlignItems: "MIN",
+    counterAxisAlignItems: "MIN",
+    primaryAxisSizingMode: "AUTO",
+    counterAxisSizingMode: "AUTO",
+    layoutWrap: "NO_WRAP",
+    clipsContent: false,
+    absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
+    getCSSAsync: async (): Promise<Record<string, string>> => ({}),
     resize(width: number, height: number): void {
       node.width = width;
       node.height = height;
@@ -99,8 +150,8 @@ const figmaMock = {
   createRectangle: (): MockSceneNode => sceneNode("RECTANGLE"),
   createEllipse: (): MockSceneNode => sceneNode("ELLIPSE"),
   createText: (): MockSceneNode => sceneNode("TEXT"),
-  loadFontAsync: async (): Promise<void> => {
-    /* every font is available in the mock */
+  loadFontAsync: async (font: { family: string; style: string }): Promise<void> => {
+    fontLoads.push(`${font.family} ${font.style}`);
   },
   ui: {
     onmessage: undefined as ((msg: UiRequest) => Promise<void>) | undefined,
@@ -241,6 +292,81 @@ describe("code.ts rpc", () => {
     expect(framed.result).toEqual({ fixedCount: 1, skippedIds: [] });
     expect(target.layoutMode).toBe("HORIZONTAL");
     expect(target.itemSpacing).toBe(12);
+  });
+
+  it("updates text, strokes, effects, and auto-layout", async () => {
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", {
+        ops: [{ op: "create", kind: "TEXT", name: "Label", x: 0, y: 0, width: 100, height: 24 }]
+      })
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error("expected ok");
+    const id = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (id === undefined) throw new Error("no created id");
+
+    const edited = rpcResponseSchema.parse(
+      await rpc("applyEdit", {
+        ops: [
+          {
+            op: "update",
+            nodeId: id,
+            characters: "Hello",
+            fontName: { family: "Inter", style: "Bold" },
+            fontSize: 20,
+            lineHeight: { unit: "PIXELS", value: 24 },
+            letterSpacing: { unit: "PIXELS", value: 1 },
+            textAlignHorizontal: "CENTER",
+            strokes: [{ type: "SOLID", color: { r: 0, g: 0, b: 0 } }],
+            strokeWeight: 2,
+            strokeAlign: "INSIDE",
+            effects: [
+              { type: "DROP_SHADOW", color: { r: 0, g: 0, b: 0, a: 0.5 }, offset: { x: 0, y: 2 }, radius: 4 }
+            ],
+            layoutMode: "HORIZONTAL",
+            itemSpacing: 8,
+            paddingTop: 16,
+            clipsContent: true
+          }
+        ]
+      })
+    );
+    expect(edited.ok).toBe(true);
+    const node = byId.get(id) as MockSceneNode;
+    expect(node).toMatchObject({
+      characters: "Hello",
+      fontName: { family: "Inter", style: "Bold" },
+      fontSize: 20,
+      strokeWeight: 2,
+      strokeAlign: "INSIDE",
+      layoutMode: "HORIZONTAL",
+      itemSpacing: 8,
+      paddingTop: 16,
+      clipsContent: true
+    });
+    expect(node.effects[0]).toMatchObject({ type: "DROP_SHADOW", radius: 4, spread: 0, blendMode: "NORMAL" });
+    expect(fontLoads).toContain("Inter Bold");
+  });
+
+  it("reads a subtree by id", async () => {
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", {
+        ops: [{ op: "create", kind: "FRAME", name: "ReadRoot", x: 0, y: 0, width: 50, height: 50 }]
+      })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const id = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (id === undefined) throw new Error("no created id");
+
+    const read = rpcResponseSchema.parse(await rpc("readNode", { nodeId: id }));
+    expect(read.ok).toBe(true);
+    if (!read.ok) throw new Error("expected ok");
+    const parsed = readNodeResultSchema.parse(read.result);
+    expect(parsed.tree).toMatchObject({ id, name: "ReadRoot", type: "FRAME" });
+
+    const missing = rpcResponseSchema.parse(await rpc("readNode", { nodeId: "nope" }));
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.error.code).toBe("INVALID_PARAMS");
   });
 
   it("rejects a tree too large for one frame instead of killing the socket", async () => {

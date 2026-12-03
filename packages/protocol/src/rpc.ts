@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { serializedNodeSchema } from "./spec.js";
 
 export const rpcMethodSchema = z.enum([
   "ping",
@@ -7,7 +8,8 @@ export const rpcMethodSchema = z.enum([
   "preflightFix",
   "extractSelection",
   "exportNodeAsset",
-  "applyEdit"
+  "applyEdit",
+  "readNode"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -63,6 +65,28 @@ const createNodeOpSchema = z.object({
   fontSize: z.number().positive().optional()
 });
 
+const fontNameSchema = z.object({ family: z.string().min(1), style: z.string().min(1) });
+const effectSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("DROP_SHADOW"),
+    color: rgbaSchema,
+    offset: z.object({ x: z.number(), y: z.number() }),
+    radius: z.number().nonnegative(),
+    spread: z.number().optional(),
+    visible: z.boolean().optional()
+  }),
+  z.object({
+    type: z.literal("INNER_SHADOW"),
+    color: rgbaSchema,
+    offset: z.object({ x: z.number(), y: z.number() }),
+    radius: z.number().nonnegative(),
+    spread: z.number().optional(),
+    visible: z.boolean().optional()
+  }),
+  z.object({ type: z.literal("LAYER_BLUR"), radius: z.number().nonnegative(), visible: z.boolean().optional() }),
+  z.object({ type: z.literal("BACKGROUND_BLUR"), radius: z.number().nonnegative(), visible: z.boolean().optional() })
+]);
+
 const updateNodeOpSchema = z.object({
   op: z.literal("update"),
   nodeId: z.string().min(1),
@@ -74,7 +98,32 @@ const updateNodeOpSchema = z.object({
   opacity: z.number().min(0).max(1).optional(),
   visible: z.boolean().optional(),
   cornerRadius: z.number().nonnegative().optional(),
-  fills: z.array(solidPaintSchema).optional()
+  fills: z.array(solidPaintSchema).optional(),
+  strokes: z.array(solidPaintSchema).optional(),
+  strokeWeight: z.number().nonnegative().optional(),
+  strokeAlign: z.enum(["INSIDE", "OUTSIDE", "CENTER"]).optional(),
+  effects: z.array(effectSchema).optional(),
+  characters: z.string().optional(),
+  fontName: fontNameSchema.optional(),
+  fontSize: z.number().positive().optional(),
+  lineHeight: z
+    .object({ unit: z.enum(["PIXELS", "PERCENT", "AUTO"]), value: z.number().positive().optional() })
+    .optional(),
+  letterSpacing: z.object({ unit: z.enum(["PIXELS", "PERCENT"]), value: z.number() }).optional(),
+  textAlignHorizontal: z.enum(["LEFT", "CENTER", "RIGHT", "JUSTIFIED"]).optional(),
+  textAutoResize: z.enum(["NONE", "WIDTH_AND_HEIGHT", "HEIGHT", "TRUNCATE"]).optional(),
+  layoutMode: z.enum(["NONE", "HORIZONTAL", "VERTICAL"]).optional(),
+  itemSpacing: z.number().optional(),
+  paddingTop: z.number().nonnegative().optional(),
+  paddingRight: z.number().nonnegative().optional(),
+  paddingBottom: z.number().nonnegative().optional(),
+  paddingLeft: z.number().nonnegative().optional(),
+  primaryAxisAlignItems: z.enum(["MIN", "CENTER", "MAX", "SPACE_BETWEEN"]).optional(),
+  counterAxisAlignItems: z.enum(["MIN", "CENTER", "MAX", "BASELINE"]).optional(),
+  primaryAxisSizingMode: z.enum(["FIXED", "AUTO"]).optional(),
+  counterAxisSizingMode: z.enum(["FIXED", "AUTO"]).optional(),
+  layoutWrap: z.enum(["NO_WRAP", "WRAP"]).optional(),
+  clipsContent: z.boolean().optional()
 });
 
 const deleteNodesOpSchema = z.object({
@@ -111,6 +160,18 @@ export const applyEditParamsSchema = z.object({
 });
 export type ApplyEditParams = z.infer<typeof applyEditParamsSchema>;
 
+export const readNodeParamsSchema = z.object({
+  nodeId: z.string().min(1),
+  maxNodes: z.number().int().positive().default(1500)
+});
+export type ReadNodeParams = z.infer<typeof readNodeParamsSchema>;
+
+export const readNodeResultSchema = z.object({
+  tree: serializedNodeSchema,
+  cssFailures: z.number().int().nonnegative().optional()
+});
+export type ReadNodeResult = z.infer<typeof readNodeResultSchema>;
+
 export const applyEditResultSchema = z.object({
   createdIds: z.array(z.string().min(1)),
   updatedIds: z.array(z.string().min(1)),
@@ -129,7 +190,8 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("preflightFix", preflightFixParamsSchema),
   requestVariant("extractSelection", extractSelectionParamsSchema),
   requestVariant("exportNodeAsset", exportNodeAssetParamsSchema),
-  requestVariant("applyEdit", applyEditParamsSchema)
+  requestVariant("applyEdit", applyEditParamsSchema),
+  requestVariant("readNode", readNodeParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

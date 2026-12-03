@@ -13,6 +13,7 @@ import {
   applyEditParamsSchema,
   applyEditResultSchema,
   prunedDesignSpecSchema,
+  readNodeResultSchema,
   rpcRequestSchema,
   serializedNodeSchema,
   rpcResponseSchema,
@@ -117,10 +118,23 @@ describe("rpc schemas", () => {
             { op: "update", nodeId: "1:2", name: "Renamed" },
             { op: "move", nodeIds: ["1:2"], dx: 2, dy: 3 },
             { op: "resize", nodeId: "1:2", width: 20, height: 30 },
-            { op: "delete", nodeIds: ["1:2"] }
+            { op: "delete", nodeIds: ["1:2"] },
+            {
+              op: "update",
+              nodeId: "1:3",
+              characters: "Hi",
+              fontName: { family: "Inter", style: "Bold" },
+              fontSize: 18,
+              strokes: [{ type: "SOLID", color: { r: 0, g: 0, b: 0 } }],
+              effects: [{ type: "LAYER_BLUR", radius: 4 }],
+              layoutMode: "HORIZONTAL",
+              itemSpacing: 8,
+              clipsContent: true
+            }
           ]
         }
-      }
+      },
+      { method: "readNode", params: { nodeId: "10:1" } }
     ];
     for (const c of cases) {
       expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
@@ -280,6 +294,15 @@ describe("applyEdit schema", () => {
   it("parses the result envelope", () => {
     expect(
       applyEditResultSchema.safeParse({ createdIds: ["1:2"], updatedIds: [], deletedIds: ["1:3"] }).success
+    ).toBe(true);
+  });
+
+  it("parses a readNode result with a nested tree", () => {
+    expect(
+      readNodeResultSchema.safeParse({
+        tree: { id: "1:1", name: "Card", type: "FRAME", children: [{ id: "1:2", name: "Title", type: "TEXT" }] },
+        cssFailures: 0
+      }).success
     ).toBe(true);
   });
 });

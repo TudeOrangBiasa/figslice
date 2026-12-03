@@ -2,7 +2,7 @@ import type { ApplyEditResult, AssetRole, EditOp, Rgba } from "@figslice/protoco
 import { isIconContainer, isIconNodeType } from "@figslice/protocol/icons";
 import { sha256Hex, toBase64, utf8ByteLength } from "./codec.js";
 import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
-import { hasVisibleImageFill, serializeTree } from "./serialize.js";
+import { hasVisibleImageFill, serializeTree, type SerializableNode } from "./serialize.js";
 
 type UiRequest = {
   reqId: string;
@@ -13,7 +13,8 @@ type UiRequest = {
     | "preflightFix"
     | "extractSelection"
     | "exportNodeAsset"
-    | "applyEdit";
+    | "applyEdit"
+    | "readNode";
   params: Record<string, unknown>;
 };
 
@@ -184,6 +185,29 @@ type Editable = {
   opacity?: number;
   cornerRadius?: number;
   fills?: readonly Paint[];
+  strokes?: readonly Paint[];
+  strokeWeight?: number;
+  strokeAlign?: string;
+  effects?: readonly Effect[];
+  characters?: string;
+  fontName?: FontName | symbol;
+  fontSize?: number;
+  lineHeight?: LineHeight;
+  letterSpacing?: LetterSpacing;
+  textAlignHorizontal?: string;
+  textAutoResize?: string;
+  layoutMode?: string;
+  itemSpacing?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  primaryAxisAlignItems?: string;
+  counterAxisAlignItems?: string;
+  primaryAxisSizingMode?: string;
+  counterAxisSizingMode?: string;
+  layoutWrap?: string;
+  clipsContent?: boolean;
   resize?: (width: number, height: number) => void;
   remove?: () => void;
 };
@@ -194,6 +218,34 @@ function toFigmaPaints(fills: readonly { type: "SOLID"; color: Rgba; opacity?: n
     color: { r: p.color.r, g: p.color.g, b: p.color.b },
     opacity: p.opacity ?? p.color.a ?? 1
   }));
+}
+
+type WireEffect =
+  | {
+      type: "DROP_SHADOW" | "INNER_SHADOW";
+      color: Rgba;
+      offset: { x: number; y: number };
+      radius: number;
+      spread?: number;
+      visible?: boolean;
+    }
+  | { type: "LAYER_BLUR" | "BACKGROUND_BLUR"; radius: number; visible?: boolean };
+
+function toFigmaEffects(effects: readonly WireEffect[]): Effect[] {
+  return effects.map((effect) => {
+    if (!("color" in effect)) {
+      return { type: effect.type, radius: effect.radius, visible: effect.visible ?? true };
+    }
+    return {
+      type: effect.type,
+      color: { r: effect.color.r, g: effect.color.g, b: effect.color.b, a: effect.color.a ?? 1 },
+      offset: effect.offset,
+      radius: effect.radius,
+      spread: effect.spread ?? 0,
+      visible: effect.visible ?? true,
+      blendMode: "NORMAL"
+    };
+  }) as Effect[];
 }
 
 async function resolveEditable(nodeId: string): Promise<Editable> {
@@ -244,6 +296,51 @@ async function updateNode(op: Extract<EditOp, { op: "update" }>): Promise<string
   if (op.visible !== undefined) node.visible = op.visible;
   if (op.cornerRadius !== undefined && "cornerRadius" in node) node.cornerRadius = op.cornerRadius;
   if (op.fills !== undefined && "fills" in node) node.fills = toFigmaPaints(op.fills);
+  if (op.strokes !== undefined && "strokes" in node) node.strokes = toFigmaPaints(op.strokes);
+  if (op.strokeWeight !== undefined && "strokeWeight" in node) node.strokeWeight = op.strokeWeight;
+  if (op.strokeAlign !== undefined && "strokeAlign" in node) node.strokeAlign = op.strokeAlign;
+  if (op.effects !== undefined && "effects" in node) node.effects = toFigmaEffects(op.effects);
+  if (op.clipsContent !== undefined && "clipsContent" in node) node.clipsContent = op.clipsContent;
+
+  const isText = "characters" in node;
+  if (op.characters !== undefined || op.fontName !== undefined) {
+    if (!isText) throw new Error(`Node ${op.nodeId} is not a text node.`);
+    const text = node as Editable;
+    const requested = op.fontName ?? (typeof text.fontName === "object" ? text.fontName : undefined);
+    if (requested !== undefined) await figma.loadFontAsync(requested as FontName);
+    if (op.fontName !== undefined) text.fontName = op.fontName;
+    if (op.characters !== undefined) text.characters = op.characters;
+  }
+  if (op.fontSize !== undefined && "fontSize" in node) node.fontSize = op.fontSize;
+  if (op.lineHeight !== undefined && "lineHeight" in node) node.lineHeight = op.lineHeight as LineHeight;
+  if (op.letterSpacing !== undefined && "letterSpacing" in node) {
+    node.letterSpacing = op.letterSpacing as LetterSpacing;
+  }
+  if (op.textAlignHorizontal !== undefined && "textAlignHorizontal" in node) {
+    node.textAlignHorizontal = op.textAlignHorizontal;
+  }
+  if (op.textAutoResize !== undefined && "textAutoResize" in node) node.textAutoResize = op.textAutoResize;
+
+  if (op.layoutMode !== undefined && "layoutMode" in node) node.layoutMode = op.layoutMode;
+  if (op.itemSpacing !== undefined && "itemSpacing" in node) node.itemSpacing = op.itemSpacing;
+  if (op.paddingTop !== undefined && "paddingTop" in node) node.paddingTop = op.paddingTop;
+  if (op.paddingRight !== undefined && "paddingRight" in node) node.paddingRight = op.paddingRight;
+  if (op.paddingBottom !== undefined && "paddingBottom" in node) node.paddingBottom = op.paddingBottom;
+  if (op.paddingLeft !== undefined && "paddingLeft" in node) node.paddingLeft = op.paddingLeft;
+  if (op.primaryAxisAlignItems !== undefined && "primaryAxisAlignItems" in node) {
+    node.primaryAxisAlignItems = op.primaryAxisAlignItems;
+  }
+  if (op.counterAxisAlignItems !== undefined && "counterAxisAlignItems" in node) {
+    node.counterAxisAlignItems = op.counterAxisAlignItems;
+  }
+  if (op.primaryAxisSizingMode !== undefined && "primaryAxisSizingMode" in node) {
+    node.primaryAxisSizingMode = op.primaryAxisSizingMode;
+  }
+  if (op.counterAxisSizingMode !== undefined && "counterAxisSizingMode" in node) {
+    node.counterAxisSizingMode = op.counterAxisSizingMode;
+  }
+  if (op.layoutWrap !== undefined && "layoutWrap" in node) node.layoutWrap = op.layoutWrap;
+
   if ((op.width !== undefined || op.height !== undefined) && node.resize !== undefined) {
     const width = op.width ?? node.width;
     const height = op.height ?? node.height;
@@ -515,6 +612,28 @@ figma.ui.onmessage = async (msg: UiRequest) => {
         }
         const out = await applyEditOps(raw as EditOp[]);
         reply({ ok: true, result: out });
+        break;
+      }
+      case "readNode": {
+        const nodeId = typeof msg.params["nodeId"] === "string" ? msg.params["nodeId"] : "";
+        const found = nodeId === "" ? null : await figma.getNodeByIdAsync(nodeId);
+        if (found === null) {
+          reply({ ok: false, error: { code: "INVALID_PARAMS", message: `Node ${nodeId} not found.` } });
+          break;
+        }
+        const requested = msg.params["maxNodes"];
+        const maxNodes =
+          typeof requested === "number" && Number.isInteger(requested) && requested > 0 ? requested : DEFAULT_MAX_NODES;
+        const stats = { cssFailures: 0 };
+        const tree = await serializeTree(found as unknown as SerializableNode, stats);
+        if (countNodes(tree) > maxNodes) {
+          reply({ ok: false, error: { code: "NODE_TOO_LARGE", message: `Node ${nodeId} exceeds maxNodes (${maxNodes}).` } });
+          break;
+        }
+        reply({
+          ok: true,
+          result: { tree, ...(stats.cssFailures > 0 ? { cssFailures: stats.cssFailures } : {}) }
+        });
         break;
       }
       case "exportNodeAsset": {
