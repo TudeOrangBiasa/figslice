@@ -13,6 +13,16 @@ describe("plugin static gate", () => {
     expect(code).not.toMatch(/(^|\n)\s*export\s+(default|const|let|var|function|class|\{|\*)/);
   });
 
+  it("keeps browser globals and heavy dependencies out of the bundle", () => {
+    const code = readFileSync(join(DIST, "code.js"), "utf8");
+    // The Figma main-thread sandbox has no btoa or Web Crypto.
+    expect(code).not.toMatch(/\bbtoa\s*\(/);
+    expect(code).not.toMatch(/crypto\.subtle/);
+    // Importing @figslice/protocol root once pulled zod in and grew this 10x.
+    expect(code).not.toMatch(/ZodError/);
+    expect(code.length).toBeLessThan(64 * 1024);
+  });
+
   it("declares a Figma editor target and loopback-only network access", async () => {
     const manifest = JSON.parse(await readFile(join(DIST, "manifest.json"), "utf8")) as {
       editorType?: unknown;
