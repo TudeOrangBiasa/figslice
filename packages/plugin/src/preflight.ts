@@ -31,9 +31,16 @@ const ROW_TOLERANCE_PX = 4;
 
 type Box = { x: number; y: number; width: number; height: number };
 
-function boxed(node: AuditNode): (AuditNode & { absoluteBoundingBox: Box }) | undefined {
-  if (node.absoluteBoundingBox === undefined || node.absoluteBoundingBox === null) return undefined;
-  return { ...node, absoluteBoundingBox: node.absoluteBoundingBox };
+/**
+ * Read only the fields we need off a live Figma node. Spreading one drops
+ * getter-backed properties such as `name`, which produced nameless issues.
+ */
+type Placed = { id: string; name: string; box: Box };
+
+function place(node: AuditNode): Placed | undefined {
+  const box = node.absoluteBoundingBox;
+  if (box === undefined || box === null) return undefined;
+  return { id: node.id, name: node.name, box };
 }
 
 function boxesOverlap(a: Box, b: Box): boolean {
@@ -75,14 +82,14 @@ export function auditPreflight(selection: readonly AuditNode[]): { clean: boolea
         });
       }
       const placed = kids.flatMap((k) => {
-        const b = boxed(k);
-        return b === undefined ? [] : [b];
+        const p = place(k);
+        return p === undefined ? [] : [p];
       });
       for (let i = 0; i < placed.length; i++) {
         for (let j = i + 1; j < placed.length; j++) {
           const a = placed[i];
           const b = placed[j];
-          if (a !== undefined && b !== undefined && boxesOverlap(a.absoluteBoundingBox, b.absoluteBoundingBox)) {
+          if (a !== undefined && b !== undefined && boxesOverlap(a.box, b.box)) {
             issues.push({
               nodeId: b.id,
               nodeName: b.name,
@@ -110,8 +117,8 @@ export function planPreflightFix(selection: readonly AuditNode[]): FixPlan {
   const walk = (nodes: readonly AuditNode[]) => {
     for (const node of nodes) {
       const placed = (node.children ?? []).flatMap((k) => {
-        const b = boxed(k);
-        return b === undefined ? [] : [b];
+        const p = place(k);
+        return p === undefined ? [] : [p];
       });
       if (
         CONTAINER_TYPES.has(node.type) &&
@@ -119,8 +126,8 @@ export function planPreflightFix(selection: readonly AuditNode[]): FixPlan {
         node.layoutMode !== "HORIZONTAL" &&
         node.layoutMode !== "VERTICAL"
       ) {
-        const rows = aligned(placed.map((k) => k.absoluteBoundingBox.y + k.absoluteBoundingBox.height / 2));
-        const cols = aligned(placed.map((k) => k.absoluteBoundingBox.x + k.absoluteBoundingBox.width / 2));
+        const rows = aligned(placed.map((k) => k.box.y + k.box.height / 2));
+        const cols = aligned(placed.map((k) => k.box.x + k.box.width / 2));
         if (rows && !cols) plan.push({ nodeId: node.id, mode: "HORIZONTAL" });
         else if (cols && !rows) plan.push({ nodeId: node.id, mode: "VERTICAL" });
       }

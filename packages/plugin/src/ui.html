@@ -16,6 +16,9 @@
   <script>
     const dot = document.getElementById('dot');
     const status = document.getElementById('status');
+    const portInput = document.getElementById('port');
+    const tokenInput = document.getElementById('token');
+    const STORAGE_KEY = 'figslice:connection';
     let ws = null;
 
     function setStatus(on, text) {
@@ -29,13 +32,15 @@
       if (msg && msg.reqId && ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
     };
 
-    document.getElementById('connect').onclick = () => {
-      const port = document.getElementById('port').value || '3891';
-      const token = document.getElementById('token').value;
+    function connect() {
+      const port = portInput.value || '3891';
+      const token = tokenInput.value.trim();
       if (ws) ws.close();
       ws = new WebSocket('ws://localhost:' + port + '/ws');
       ws.onopen = () => {
         ws.send(JSON.stringify({ token }));
+        // Persist only after the bridge accepts us, so a bad token is never sticky.
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ port, token })); } catch (e) { /* ignore */ }
         setStatus(true, 'Connected (localhost:' + port + ')');
       };
       ws.onmessage = (ev) => {
@@ -50,7 +55,19 @@
       };
       ws.onclose = () => setStatus(false, 'Disconnected');
       ws.onerror = () => setStatus(false, 'Connection error');
-    };
+    }
+
+    document.getElementById('connect').onclick = connect;
+
+    // Re-running the dev plugin reloads this page; reconnect without retyping.
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      if (saved && typeof saved.port === 'string' && typeof saved.token === 'string' && saved.token !== '') {
+        portInput.value = saved.port;
+        tokenInput.value = saved.token;
+        connect();
+      }
+    } catch (e) { /* ignore malformed storage */ }
   </script>
 </body>
 </html>

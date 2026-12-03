@@ -26,6 +26,37 @@ describe("auditPreflight", () => {
     expect(rules).toEqual(["GENERIC_NAME", "GENERIC_NAME", "NO_AUTO_LAYOUT", "OVERLAPPING_SIBLINGS"]);
   });
 
+  it("names every issue for getter-backed Figma nodes", () => {
+    // Live Figma nodes expose `name` as a prototype getter, so spreading one
+    // keeps `id` but drops `name` — the overlap rule used to emit undefined.
+    class GetterNode implements AuditNode {
+      readonly type = "RECTANGLE";
+      constructor(
+        readonly id: string,
+        readonly absoluteBoundingBox: { x: number; y: number; width: number; height: number },
+        private readonly label: string
+      ) {}
+      get name(): string {
+        return this.label;
+      }
+    }
+    const selection: AuditNode[] = [
+      {
+        id: "1:1",
+        name: "Row",
+        type: "FRAME",
+        absoluteBoundingBox: { x: 0, y: 0, width: 300, height: 200 },
+        children: [
+          new GetterNode("1:2", { x: 0, y: 0, width: 50, height: 50 }, "A"),
+          new GetterNode("1:3", { x: 25, y: 25, width: 50, height: 50 }, "B")
+        ]
+      }
+    ];
+    const { issues } = auditPreflight(selection);
+    expect(issues.map((i) => i.rule)).toContain("OVERLAPPING_SIBLINGS");
+    for (const issue of issues) expect(issue.nodeName).toBeTruthy();
+  });
+
   it("passes a clean auto-layout frame", () => {
     const selection = [
       frame("1:1", "PricingCard", [rect("1:2", "Title", 0, 0, 100, 20), rect("1:3", "Body", 0, 28, 100, 40)], "VERTICAL")
