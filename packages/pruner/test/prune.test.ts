@@ -63,6 +63,43 @@ describe("pricing-card golden fixture", () => {
   });
 });
 
+describe("svg leaves", () => {
+  it("drops the vector children of a boolean operation so no asset is orphaned", () => {
+    const root: RawNode = {
+      id: "1:1",
+      name: "Root",
+      type: "FRAME",
+      absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
+      children: [
+        {
+          id: "1:2",
+          name: "Glyph",
+          type: "BOOLEAN_OPERATION",
+          absoluteBoundingBox: { x: 8, y: 8, width: 32, height: 32 },
+          children: [
+            {
+              id: "1:3",
+              name: "PathA",
+              type: "VECTOR",
+              absoluteBoundingBox: { x: 8, y: 8, width: 16, height: 32 }
+            },
+            {
+              id: "1:4",
+              name: "PathB",
+              type: "VECTOR",
+              absoluteBoundingBox: { x: 24, y: 8, width: 16, height: 32 }
+            }
+          ]
+        }
+      ]
+    };
+    const glyph = pruneTree(root).children?.[0];
+    expect(glyph?.role).toBe("svg");
+    expect(glyph?.children).toBeUndefined();
+    expect(collectAssetNodes(pruneTree(root)).map((a) => a.id)).toEqual(["1:2"]);
+  });
+});
+
 describe("image fills", () => {
   it("marks a node with an image fill as an image and collects a png asset", () => {
     const root: RawNode = {

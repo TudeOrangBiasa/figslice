@@ -98,7 +98,9 @@ function convert(node: RawNode, ox: number, oy: number): PrunedNode | null {
     tokens: {}
   };
   if (node.characters !== undefined) pruned.text = node.characters;
-  const kids = convertChildren(node, ox, oy);
+  // An svg node is atomic: the plugin exports one asset for it, so its vector
+  // children must not appear in the spec asking for assets that do not exist.
+  const kids = pruned.role === "svg" ? [] : convertChildren(node, ox, oy);
   if (kids.length > 0) pruned.children = kids;
   return pruned;
 }
