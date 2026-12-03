@@ -1,6 +1,6 @@
 import type { AssetRole } from "@figslice/protocol";
 import { isIconContainer, isIconNodeType } from "@figslice/protocol/icons";
-import { sha256Hex, toBase64 } from "./codec.js";
+import { sha256Hex, toBase64, utf8ByteLength } from "./codec.js";
 import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
 import { hasVisibleImageFill, serializeTree } from "./serialize.js";
 
@@ -164,6 +164,9 @@ function asLayoutNode(found: BaseNode | null): FixTarget | undefined {
 }
 
 const HEAVY_PAYLOAD_BYTES = 8 * 1024 * 1024;
+// One WS frame caps at 16MB; a single base64 string above this would close the
+// socket before the SDK could read it.
+const MAX_ASSET_BASE64 = 12 * 1024 * 1024;
 const DEFAULT_MAX_NODES = 1500;
 
 type RawTree = { children?: readonly RawTree[] };
@@ -191,6 +194,7 @@ type ExtractOk = {
     scale: 1 | 2;
     rawTree: unknown;
     refPngBase64: string;
+    refSha256: string;
     assets: WireAsset[];
     pendingAssetIds?: string[];
     pendingRef?: boolean;
@@ -199,7 +203,8 @@ type ExtractOk = {
 };
 
 function flattenedSize(tree: unknown, ref: string, assets: readonly WireAsset[]): number {
-  return JSON.stringify(tree).length + ref.length + assets.reduce((sum, a) => sum + a.base64.length, 0);
+  // UTF-8, not UTF-16 code units: the frame cap counts bytes.
+  return utf8ByteLength(JSON.stringify(tree)) + ref.length + assets.reduce((sum, a) => sum + a.base64.length, 0);
 }
 
 async function extractSelection(
@@ -232,31 +237,58 @@ async function extractSelection(
 
   const refBytes = await root.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
   let refPngBase64 = toBase64(refBytes);
+  const refSha256 = sha256Hex(refBytes);
+  if (refPngBase64.length > MAX_ASSET_BASE64) {
+    return {
+      error: {
+        code: "NODE_TOO_LARGE",
+        message: `The reference PNG for "${root.name}" is too large to transfer. Extract at scale 1 or slice a smaller frame.`
+      }
+    };
+  }
 
   const assets: WireAsset[] = [];
+  const pendingAssetIds: string[] = [];
   if (includeAssets) {
+    let projected = utf8ByteLength(JSON.stringify(rawTree)) + refPngBase64.length;
     for (const { node, role } of collectExportables(root)) {
+      // Stop exporting once the reply would be heavy; the rest is refetched.
+      if (projected > HEAVY_PAYLOAD_BYTES) {
+        pendingAssetIds.push(node.id);
+        continue;
+      }
       const bytes =
         role === "svg"
           ? await node.exportAsync({ format: "SVG" })
           : await node.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
+      const base64 = toBase64(bytes);
+      if (base64.length > MAX_ASSET_BASE64) {
+        return {
+          error: {
+            code: "NODE_TOO_LARGE",
+            message: `Asset "${node.name}" is too large to transfer. Extract at scale 1 or replace the image with a smaller one.`
+          }
+        };
+      }
       assets.push({
         assetKey: node.id,
         role,
         mime: role === "svg" ? "image/svg+xml" : "image/png",
-        base64: toBase64(bytes),
+        base64,
         sha256: sha256Hex(bytes)
       });
+      projected += base64.length;
     }
   }
 
   // Over budget, drop the refetchable bytes first. The ref PNG has its own
   // pending flag because an oversized frame cannot be re-requested per asset.
-  let pendingAssetIds: string[] | undefined;
   let pendingRef = false;
   if (flattenedSize(rawTree, refPngBase64, assets) > HEAVY_PAYLOAD_BYTES) {
-    pendingAssetIds = assets.map((a) => a.assetKey);
-    for (const a of assets) a.base64 = "";
+    for (const a of assets) {
+      if (!pendingAssetIds.includes(a.assetKey)) pendingAssetIds.push(a.assetKey);
+      a.base64 = "";
+    }
     if (flattenedSize(rawTree, refPngBase64, assets) > HEAVY_PAYLOAD_BYTES) {
       refPngBase64 = "";
       pendingRef = true;
@@ -271,8 +303,9 @@ async function extractSelection(
       scale,
       rawTree,
       refPngBase64,
+      refSha256,
       assets,
-      ...(pendingAssetIds === undefined ? {} : { pendingAssetIds }),
+      ...(pendingAssetIds.length === 0 ? {} : { pendingAssetIds }),
       ...(pendingRef ? { pendingRef } : {}),
       ...(stats.cssFailures > 0 ? { cssFailures: stats.cssFailures } : {})
     }
@@ -290,7 +323,7 @@ figma.ui.onmessage = async (msg: UiRequest) => {
             figmaFileName: figma.root.name,
             pageName: figma.currentPage.name,
             selectionCount: figma.currentPage.selection.length,
-            pluginVersion: "0.1.0"
+            pluginVersion: "0.2.0"
           }
         });
         break;
@@ -344,12 +377,23 @@ figma.ui.onmessage = async (msg: UiRequest) => {
           format === "PNG"
             ? await found.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } })
             : await found.exportAsync({ format: "SVG" });
+        const base64 = toBase64(bytes);
+        if (base64.length > MAX_ASSET_BASE64) {
+          reply({
+            ok: false,
+            error: {
+              code: "NODE_TOO_LARGE",
+              message: `Node ${nodeId} is too large to transfer in one frame. Extract at scale 1.`
+            }
+          });
+          break;
+        }
         reply({
           ok: true,
           result: {
             assetKey: nodeId,
             mime: format === "SVG" ? "image/svg+xml" : "image/png",
-            base64: toBase64(bytes),
+            base64,
             sha256: sha256Hex(bytes)
           }
         });

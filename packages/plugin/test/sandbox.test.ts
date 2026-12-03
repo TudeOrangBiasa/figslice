@@ -74,6 +74,17 @@ describe("plugin bundle in a Figma-shaped sandbox", () => {
     // The ref PNG stayed inline and still decodes to the PNG magic bytes.
     const ref = Buffer.from(parsed.refPngBase64, "base64");
     expect([...ref.subarray(0, 4)]).toEqual([137, 80, 78, 71]);
+    expect(createHash("sha256").update(ref).digest("hex")).toBe(parsed.refSha256);
+
+    // Getter-backed names must survive serialization; undefined was the bug
+    // this gate exists to catch.
+    const walk = (node: unknown): void => {
+      const n = node as { name?: unknown; children?: unknown[] };
+      expect(typeof n.name).toBe("string");
+      expect((n.name as string).length).toBeGreaterThan(0);
+      for (const kid of n.children ?? []) walk(kid);
+    };
+    walk(parsed.rawTree);
 
     const tree = JSON.stringify(parsed.rawTree);
     expect(tree).toContain('"hasImageFill":true');

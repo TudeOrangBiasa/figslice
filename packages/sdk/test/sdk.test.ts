@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -63,7 +64,9 @@ async function startFakeBridge(onRequest: (m: PluginRequest) => unknown): Promis
   return { port: bridge.actualPort, token: TOKEN };
 }
 
-const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h16v16H0z"/></svg>').toString("base64");
+const SVG_BYTES = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h16v16H0z"/></svg>');
+const SVG = SVG_BYTES.toString("base64");
+const SVG_SHA = createHash("sha256").update(SVG_BYTES).digest("hex");
 
 const EXACT_HTML = '<!DOCTYPE html><html><body><div style="width:320px;height:220px;padding:24px;background:#FFFFFF"><div style="font-size:20px">Pro Plan</div></div></body></html>';
 const DRIFT_HTML = '<!DOCTYPE html><html><body><div style="width:320px;height:220px;padding:16px 24px 24px 24px;background:#F8FAFC"><div style="font-size:16px">Pro Plan</div></div></body></html>';
@@ -88,7 +91,8 @@ describe("sdk", () => {
         scale: 1,
         rawTree: pricingRaw,
         refPngBase64: SVG,
-        assets: [{ assetKey: "10:5", role: "svg", mime: "image/svg+xml", base64: SVG, sha256: "a".repeat(64) }]
+        refSha256: SVG_SHA,
+        assets: [{ assetKey: "10:5", role: "svg", mime: "image/svg+xml", base64: SVG, sha256: SVG_SHA }]
       };
     });
     const outDir = mkdtempSync(join(tmpdir(), "figslice-sdk-extract-"));
@@ -102,11 +106,30 @@ describe("sdk", () => {
     expect(title?.tokens["color"]).toBe("var(--ink)");
   });
 
+  it("tells the user to re-run an outdated plugin", async () => {
+    const { port, token } = await startFakeBridge((m) => {
+      if (m.method !== "extractSelection") return undefined;
+      // Pre-frameId plugin reply: still HTTP 200, but the schema now rejects it.
+      return {
+        frameName: "OldPlugin",
+        viewport: { width: 320, height: 220 },
+        scale: 1,
+        rawTree: pricingRaw,
+        refPngBase64: SVG,
+        assets: []
+      };
+    });
+    const outDir = mkdtempSync(join(tmpdir(), "figslice-sdk-stale-"));
+    const fs = await createFigSlice({ port, token });
+    await expect(fs.extractSelection({ outDir, scale: 1 })).rejects.toThrow(/older protocol/);
+  });
+
   it("refetches an oversized ref PNG through pendingRef", async () => {
     const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+    const pngSha = createHash("sha256").update(png).digest("hex");
     const { port, token } = await startFakeBridge((m) => {
       if (m.method === "exportNodeAsset") {
-        return { assetKey: "10:1", mime: "image/png", base64: png.toString("base64"), sha256: "c".repeat(64) };
+        return { assetKey: "10:1", mime: "image/png", base64: png.toString("base64"), sha256: pngSha };
       }
       if (m.method !== "extractSelection") return undefined;
       return {
@@ -116,6 +139,7 @@ describe("sdk", () => {
         scale: 1,
         rawTree: pricingRaw,
         refPngBase64: "",
+        refSha256: pngSha,
         pendingRef: true,
         assets: []
       };

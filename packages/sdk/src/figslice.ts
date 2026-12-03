@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Bridge, BridgeClient } from "@figslice/bridge";
@@ -48,6 +49,16 @@ function codedError(code: ErrorCode, message: string): Error & { code: ErrorCode
   return err;
 }
 
+function decodedSha256(base64: string): string {
+  return createHash("sha256").update(Buffer.from(base64, "base64")).digest("hex");
+}
+
+function assertChecksum(label: string, base64: string, expected: string): void {
+  if (decodedSha256(base64) !== expected) {
+    throw codedError("PLUGIN_ERROR", `${label} failed its SHA-256 check in transit.`);
+  }
+}
+
 function slugify(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   return slug === "" ? "asset" : slug;
@@ -76,7 +87,15 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
   const scale = opts.scale ?? 1;
   const includeAssets = opts.includeAssets ?? true;
   const raw = await client.call("extractSelection", { scale, includeAssets });
-  const parsed = extractSelectionResultSchema.parse(raw);
+  let parsed: ReturnType<typeof extractSelectionResultSchema.parse>;
+  try {
+    parsed = extractSelectionResultSchema.parse(raw);
+  } catch {
+    throw codedError(
+      "PLUGIN_ERROR",
+      "Figma plugin replied in an older protocol. Re-run Figma → Plugins → Development → FigSlice."
+    );
+  }
   if (!isRawNode(parsed.rawTree)) {
     throw codedError("INVALID_PARAMS", "Plugin returned a malformed node tree.");
   }
@@ -97,11 +116,13 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
           ...(node.role === "image" ? { scale: parsed.scale } : {})
         })
       );
+      assertChecksum(`Asset ${node.id}`, got.base64, got.sha256);
       fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: got.base64 });
       continue;
     }
     const inline = inlineByKey.get(node.id);
     if (inline !== undefined && inline.base64 !== "") {
+      assertChecksum(`Asset ${node.id}`, inline.base64, inline.sha256);
       fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: inline.base64 });
     }
   }
@@ -129,12 +150,17 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
   const checked = prunedDesignSpecSchema.parse(spec);
   const specPath = join(opts.outDir, "spec.json");
   await writeFile(specPath, JSON.stringify(checked, null, 2));
-  const refBase64 =
+  const refetched =
     parsed.pendingRef === true
       ? exportNodeAssetResultSchema.parse(
           await client.call("exportNodeAsset", { nodeId: parsed.frameId, format: "PNG", scale: parsed.scale })
-        ).base64
-      : parsed.refPngBase64;
+        )
+      : undefined;
+  if (refetched !== undefined && refetched.sha256 !== parsed.refSha256) {
+    throw codedError("PLUGIN_ERROR", "ref.png changed between extract and refetch.");
+  }
+  const refBase64 = refetched?.base64 ?? parsed.refPngBase64;
+  assertChecksum("ref.png", refBase64, parsed.refSha256);
   const refPath = join(opts.outDir, "ref.png");
   await writeFile(refPath, Buffer.from(refBase64, "base64"));
   return { specPath, refPath, assetPaths: written, root };

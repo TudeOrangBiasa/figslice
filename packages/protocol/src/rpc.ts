@@ -124,6 +124,7 @@ export const extractSelectionResultSchema = z
     rawTree: z.unknown(),
     // Empty only when pendingRef is true; ref.png then arrives via exportNodeAsset.
     refPngBase64: z.string(),
+    refSha256: z.string().regex(/^[0-9a-f]{64}$/),
     assets: z.array(
       z.object({
         assetKey: z.string().min(1),

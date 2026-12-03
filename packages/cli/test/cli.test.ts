@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -112,6 +113,7 @@ describe("figslice cli", () => {
               scale: 1,
               rawTree: pricingRaw,
               refPngBase64: refPng.toString("base64"),
+              refSha256: createHash("sha256").update(refPng).digest("hex"),
               assets: [{ assetKey: "10:5", role: "svg", mime: "image/svg+xml", base64: svg, sha256: "b".repeat(64) }]
             }
           })

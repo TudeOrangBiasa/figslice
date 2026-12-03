@@ -214,6 +214,7 @@ describe("rpc schemas", () => {
         scale: 1,
         rawTree: { id: "10:1" },
         refPngBase64: "aGVsbG8=",
+        refSha256: "a".repeat(64),
         assets: [{ assetKey: "k", role: "svg", mime: "image/svg+xml", base64: "aGVsbG8=", sha256: "abc" }]
       }).success
     ).toBe(true);
@@ -226,6 +227,7 @@ describe("rpc schemas", () => {
         scale: 1,
         rawTree: {},
         refPngBase64: "",
+        refSha256: "a".repeat(64),
         assets: []
       }).success
     ).toBe(false);
@@ -237,6 +239,7 @@ describe("rpc schemas", () => {
         scale: 1,
         rawTree: {},
         refPngBase64: "",
+        refSha256: "a".repeat(64),
         assets: [],
         pendingRef: true
       }).success

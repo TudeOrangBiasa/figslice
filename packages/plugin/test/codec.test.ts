@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { sha256Hex, toBase64 } from "../src/index.js";
+import { sha256Hex, toBase64, utf8ByteLength } from "../src/index.js";
 
 const SIZES = [0, 1, 2, 3, 54, 55, 56, 57, 63, 64, 65, 127, 128, 4095, 4096, 4097, 10_000];
 
@@ -11,6 +11,16 @@ describe("toBase64", () => {
       const bytes = randomBytes(size);
       expect(toBase64(new Uint8Array(bytes))).toBe(bytes.toString("base64"));
     }
+  });
+});
+
+describe("utf8ByteLength", () => {
+  it("counts bytes the way the WS frame cap does", () => {
+    expect(utf8ByteLength("")).toBe(0);
+    expect(utf8ByteLength("abc")).toBe(3);
+    expect(utf8ByteLength("é")).toBe(2);
+    expect(utf8ByteLength("日本語")).toBe(9);
+    expect(utf8ByteLength("🦄")).toBe(4);
   });
 });
 
