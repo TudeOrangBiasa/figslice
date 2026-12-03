@@ -83,5 +83,5 @@ AI coding agents executing this repository MUST follow milestones `M1` through `
 - **Gate:** `pnpm test` passes end-to-end CLI tests (exit codes `0`, `1`, `2` and `--json` stdout purity) + `VerifyReport` token count `< 2,000` tokens verified.
 
 ### Milestone M6: Optional 2-Tool Code-Mode MCP Wrapper & Release Prep
-- **Tasks:** Add optional `figslice mcp` command exposing only 2 Code-Mode tools (`inspect_sdk`, `run_script`) for MCP-only clients without shell access; write `README.md` with MIT attributions to Figwright, imugi, uiMatch, and figma-design-skills.
+- **Tasks:** Add optional `figslice mcp` command exposing only 2 Code-Mode tools (`inspect_sdk`, `run_script`) for MCP-only clients without shell access; write `README.md` with MIT attributions to Figwright, imugi, uiMatch, figma-design-skills, and sunnysideFigma-Context-MCP.
 - **Gate:** Full monorepo `pnpm build && pnpm typecheck && pnpm test` passes with zero warnings.

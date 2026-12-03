@@ -43,6 +43,49 @@ export type PrunedNode = {
   children?: PrunedNode[];
 };
 
+/** Wire shape the plugin sends before pruning. Validated before any pruning runs. */
+export type SerializedNode = {
+  id: string;
+  name: string;
+  type: string;
+  visible?: boolean;
+  opacity?: number;
+  absoluteBoundingBox?: { x: number; y: number; width: number; height: number };
+  layoutMode?: string;
+  itemSpacing?: number;
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  css?: Record<string, string>;
+  characters?: string;
+  hasImageFill?: boolean;
+  boundVariables?: Record<string, unknown>;
+  children?: SerializedNode[];
+};
+
+export const serializedNodeSchema: z.ZodType<SerializedNode> = z.lazy(() =>
+  z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+    type: z.string().min(1),
+    visible: z.boolean().optional(),
+    opacity: z.number().optional(),
+    absoluteBoundingBox: boxSchema.optional(),
+    layoutMode: z.string().optional(),
+    itemSpacing: z.number().optional(),
+    paddingTop: z.number().optional(),
+    paddingRight: z.number().optional(),
+    paddingBottom: z.number().optional(),
+    paddingLeft: z.number().optional(),
+    css: z.record(z.string()).optional(),
+    characters: z.string().optional(),
+    hasImageFill: z.boolean().optional(),
+    boundVariables: z.record(z.unknown()).optional(),
+    children: z.array(serializedNodeSchema).optional()
+  })
+);
+
 export const prunedNodeSchema: z.ZodType<PrunedNode> = z.lazy(() =>
   z.object({
     id: z.string().min(1),

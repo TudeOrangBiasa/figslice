@@ -12,6 +12,7 @@ import {
   preflightFixResultSchema,
   prunedDesignSpecSchema,
   rpcRequestSchema,
+  serializedNodeSchema,
   rpcResponseSchema,
   selectionMetaSchema,
   verifyReportSchema
@@ -249,9 +250,37 @@ describe("rpc schemas", () => {
         assetKey: "k",
         mime: "image/svg+xml",
         base64: "aGVsbG8=",
-        sha256: "abc"
+        sha256: "a".repeat(64),
+        nextOffset: 5
       }).success
     ).toBe(true);
+  });
+});
+
+describe("serialized node schema", () => {
+  it("accepts the shape the plugin emits and rejects a nameless child", () => {
+    const tree = {
+      id: "1:1",
+      name: "Card",
+      type: "FRAME",
+      absoluteBoundingBox: { x: 0, y: 0, width: 320, height: 200 },
+      css: { background: "#fff" },
+      hasImageFill: false,
+      children: [{ id: "1:2", name: "Title", type: "TEXT", characters: "Hi" }]
+    };
+    expect(serializedNodeSchema.safeParse(tree).success).toBe(true);
+    expect(
+      serializedNodeSchema.safeParse({
+        ...tree,
+        children: [{ id: "1:3", type: "TEXT" }]
+      }).success
+    ).toBe(false);
+    expect(
+      serializedNodeSchema.safeParse({
+        ...tree,
+        absoluteBoundingBox: { x: 0, y: 0, width: -1, height: 10 }
+      }).success
+    ).toBe(false);
   });
 });
 

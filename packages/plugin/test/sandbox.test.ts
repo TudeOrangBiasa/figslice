@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { extractSelectionResultSchema } from "@figslice/protocol";
+import { extractSelectionResultSchema, serializedNodeSchema } from "@figslice/protocol";
 
 const PACKAGE_ROOT = join(__dirname, "..");
 const BUNDLE = join(tmpdir(), `figslice-sandbox-${process.pid}.js`);
@@ -15,6 +15,7 @@ type RunnerOutput = {
   sandbox: Record<string, string>;
   reply: { ok: boolean; result?: unknown; error?: { code: string; message: string } };
   asset: { ok: boolean; result?: unknown; error?: { code: string; message: string } };
+  chunks: Array<{ ok: boolean; result?: { base64: string; sha256: string; nextOffset?: number } }>;
 };
 
 async function runInSandbox(scenario: "assets" | "heavy"): Promise<RunnerOutput> {
@@ -48,13 +49,15 @@ describe("plugin bundle in a Figma-shaped sandbox", () => {
   });
 
   it("extracts without btoa, crypto, or TextEncoder and links icon and image assets", async () => {
-    const { sandbox, reply, asset } = await runInSandbox("assets");
+    const { sandbox, reply, asset, chunks } = await runInSandbox("assets");
     expect(sandbox["btoa"]).toBe("undefined");
     expect(sandbox["crypto"]).toBe("undefined");
     expect(sandbox["TextEncoder"]).toBe("undefined");
     expect(reply.ok).toBe(true);
 
     const parsed = extractSelectionResultSchema.parse(reply.result);
+    // The wire tree is validated by the SDK before any pruning runs.
+    expect(serializedNodeSchema.safeParse(parsed.rawTree).success).toBe(true);
     expect(parsed.frameId).toBe("10:1");
     expect(parsed.assets.map((a) => [a.assetKey, a.role])).toEqual([
       ["g1", "svg"],
@@ -90,8 +93,15 @@ describe("plugin bundle in a Figma-shaped sandbox", () => {
     // A pending asset is refetched through exportNodeAsset, which must resolve
     // nodes with the async lookup under documentAccess: "dynamic-page".
     expect(asset.ok).toBe(true);
-    const refetched = asset.result as { base64: string };
+    const refetched = asset.result as { base64: string; sha256: string };
     expect(Buffer.from(refetched.base64, "base64").toString()).toBe("<svg/>");
+
+    // Chunked transfer: every chunk carries the full-asset hash and the joined
+    // bytes match the whole SVG.
+    expect(chunks.length).toBe(3);
+    const joined = Buffer.concat(chunks.map((c) => Buffer.from(c.result?.base64 ?? "", "base64")));
+    expect(joined.toString()).toBe("<svg/>");
+    for (const c of chunks) expect(c.result?.sha256).toBe(refetched.sha256);
 
     const tree = JSON.stringify(parsed.rawTree);
     expect(tree).toContain('"hasImageFill":true');
@@ -102,8 +112,12 @@ describe("plugin bundle in a Figma-shaped sandbox", () => {
     const { reply } = await runInSandbox("heavy");
     expect(reply.ok).toBe(true);
     const parsed = extractSelectionResultSchema.parse(reply.result);
+    // The wire tree is validated by the SDK before any pruning runs.
+    expect(serializedNodeSchema.safeParse(parsed.rawTree).success).toBe(true);
     expect(parsed.pendingRef).toBe(true);
     expect(parsed.refPngBase64).toBe("");
-    expect(parsed.pendingAssetIds).toEqual(["g1", "img1"]);
+    // The ref being deferred frees the budget, so small assets stay inline.
+    expect(parsed.pendingAssetIds).toBeUndefined();
+    expect(parsed.assets.map((a) => a.assetKey)).toEqual(["g1", "img1"]);
   });
 });

@@ -1,3 +1,5 @@
+import type { SerializedNode } from "@figslice/protocol";
+
 /** Structural view of a Figma scene node for serialization. Satisfied by mocks and real nodes. */
 export type SerializableNode = {
   id: string;
@@ -18,26 +20,6 @@ export type SerializableNode = {
   getCSSAsync?: () => Promise<Record<string, string>>;
   exportAsync?: (opts: { format: "PNG" | "SVG"; scale?: number }) => Promise<Uint8Array>;
   children?: readonly SerializableNode[];
-};
-
-export type SerializedNode = {
-  id: string;
-  name: string;
-  type: string;
-  visible?: boolean;
-  opacity?: number;
-  absoluteBoundingBox?: { x: number; y: number; width: number; height: number };
-  layoutMode?: string;
-  itemSpacing?: number;
-  paddingTop?: number;
-  paddingRight?: number;
-  paddingBottom?: number;
-  paddingLeft?: number;
-  css?: Record<string, string>;
-  characters?: string;
-  hasImageFill?: boolean;
-  boundVariables?: Record<string, unknown>;
-  children?: SerializedNode[];
 };
 
 export type SerializeStats = { cssFailures: number };

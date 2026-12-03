@@ -8,6 +8,7 @@ import {
   preflightAuditResultSchema,
   preflightFixResultSchema,
   prunedDesignSpecSchema,
+  serializedNodeSchema,
   verifyReportSchema,
   type ErrorCode,
   type PreflightAuditResult,
@@ -20,7 +21,6 @@ import {
   attachTokens,
   collectAssetNodes,
   dedupeAssets,
-  isRawNode,
   pruneTree,
   writeAssets,
   type AssetInput,
@@ -49,14 +49,44 @@ function codedError(code: ErrorCode, message: string): Error & { code: ErrorCode
   return err;
 }
 
-function decodedSha256(base64: string): string {
-  return createHash("sha256").update(Buffer.from(base64, "base64")).digest("hex");
-}
-
-function assertChecksum(label: string, base64: string, expected: string): void {
-  if (decodedSha256(base64) !== expected) {
+function assertChecksum(label: string, bytes: Buffer, expected: string): void {
+  if (createHash("sha256").update(bytes).digest("hex") !== expected) {
     throw codedError("PLUGIN_ERROR", `${label} failed its SHA-256 check in transit.`);
   }
+}
+
+/** Fetch an asset in chunks; the plugin caps each frame well under the WS limit. */
+async function fetchAssetBytes(
+  client: BridgeClient,
+  nodeId: string,
+  format: "SVG" | "PNG",
+  scale?: 1 | 2
+): Promise<{ bytes: Buffer; sha256: string; mime: string }> {
+  const chunks: Buffer[] = [];
+  let offset = 0;
+  let sha256 = "";
+  let mime = "";
+  for (;;) {
+    const got = exportNodeAssetResultSchema.parse(
+      await client.call("exportNodeAsset", {
+        nodeId,
+        format,
+        ...(scale === undefined ? {} : { scale }),
+        ...(offset === 0 ? {} : { offset })
+      })
+    );
+    sha256 = got.sha256;
+    mime = got.mime;
+    chunks.push(Buffer.from(got.base64, "base64"));
+    if (got.nextOffset === undefined) break;
+    if (got.nextOffset <= offset) {
+      throw codedError("PLUGIN_ERROR", `Asset ${nodeId} chunk transfer stalled.`);
+    }
+    offset = got.nextOffset;
+  }
+  const bytes = Buffer.concat(chunks);
+  assertChecksum(`Asset ${nodeId}`, bytes, sha256);
+  return { bytes, sha256, mime };
 }
 
 function slugify(name: string): string {
@@ -96,10 +126,11 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
       "Figma plugin replied in an older protocol. Re-run Figma → Plugins → Development → FigSlice."
     );
   }
-  if (!isRawNode(parsed.rawTree)) {
+  const tree = serializedNodeSchema.safeParse(parsed.rawTree);
+  if (!tree.success) {
     throw codedError("INVALID_PARAMS", "Plugin returned a malformed node tree.");
   }
-  const root = pruneTree(parsed.rawTree);
+  const root = pruneTree(tree.data);
   if (opts.tokenTables !== undefined) attachTokens(root, opts.tokenTables);
 
   const inlineByKey = new Map(parsed.assets.map((a) => [a.assetKey, a]));
@@ -109,20 +140,18 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
     // Pending wins even when an inline stub is present: a stripped base64
     // field would otherwise decode to an empty file on disk.
     if (pending.has(node.id)) {
-      const got = exportNodeAssetResultSchema.parse(
-        await client.call("exportNodeAsset", {
-          nodeId: node.id,
-          format: node.role === "svg" ? "SVG" : "PNG",
-          ...(node.role === "image" ? { scale: parsed.scale } : {})
-        })
+      const got = await fetchAssetBytes(
+        client,
+        node.id,
+        node.role === "svg" ? "SVG" : "PNG",
+        node.role === "image" ? parsed.scale : undefined
       );
-      assertChecksum(`Asset ${node.id}`, got.base64, got.sha256);
-      fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: got.base64 });
+      fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: got.bytes.toString("base64") });
       continue;
     }
     const inline = inlineByKey.get(node.id);
     if (inline !== undefined && inline.base64 !== "") {
-      assertChecksum(`Asset ${node.id}`, inline.base64, inline.sha256);
+      assertChecksum(`Asset ${node.id}`, Buffer.from(inline.base64, "base64"), inline.sha256);
       fetched.push({ key: node.id, slug: slugify(node.name), ext: node.ext, base64: inline.base64 });
     }
   }
@@ -150,19 +179,16 @@ async function extractImpl(client: BridgeClient, opts: ExtractOptions): Promise<
   const checked = prunedDesignSpecSchema.parse(spec);
   const specPath = join(opts.outDir, "spec.json");
   await writeFile(specPath, JSON.stringify(checked, null, 2));
-  const refetched =
+  const refBytes =
     parsed.pendingRef === true
-      ? exportNodeAssetResultSchema.parse(
-          await client.call("exportNodeAsset", { nodeId: parsed.frameId, format: "PNG", scale: parsed.scale })
-        )
-      : undefined;
-  if (refetched !== undefined && refetched.sha256 !== parsed.refSha256) {
+      ? await fetchAssetBytes(client, parsed.frameId, "PNG", parsed.scale)
+      : { bytes: Buffer.from(parsed.refPngBase64, "base64"), sha256: parsed.refSha256 };
+  if (refBytes.sha256 !== parsed.refSha256) {
     throw codedError("PLUGIN_ERROR", "ref.png changed between extract and refetch.");
   }
-  const refBase64 = refetched?.base64 ?? parsed.refPngBase64;
-  assertChecksum("ref.png", refBase64, parsed.refSha256);
+  assertChecksum("ref.png", refBytes.bytes, parsed.refSha256);
   const refPath = join(opts.outDir, "ref.png");
-  await writeFile(refPath, Buffer.from(refBase64, "base64"));
+  await writeFile(refPath, refBytes.bytes);
   return { specPath, refPath, assetPaths: written, root, cssFailures: parsed.cssFailures ?? 0 };
 }
 

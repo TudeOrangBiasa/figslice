@@ -6,7 +6,7 @@
 ## 1. Architectural Principles
 
 1. **Deterministic Computation Outside the LLM:** Pruning JSON, asset deduplication, SSIM/pixelmatch, ΔE2000 color math, and `getComputedStyle()` matching MUST execute deterministically in TypeScript/Node/Bun—never inside the LLM context window.
-2. **Code-Mode First, Zero MCP Tool Bloat:** Expose a minimal **Typed TypeScript SDK** and **4-command CLI** (`init`, `preflight`, `extract`, `verify`) instead of 100+ MCP tools. Agents with shell access invoke the CLI or execute short TypeScript scripts directly.
+2. **Code-Mode First, Zero MCP Tool Bloat:** Expose a minimal **Typed TypeScript SDK** and a **small CLI** (`init`, `serve`, `preflight`, `extract`, `verify`, optional `mcp`) instead of 100+ MCP tools. Agents with shell access invoke the CLI or execute short TypeScript scripts directly.
 3. **100% Free-Plan Local Loopback:** Communicate strictly between Figma Desktop Plugin API and a local WebSocket server bound to `127.0.0.1` (zero Figma REST API calls, zero PAT required, zero cloud egress).
 4. **Shared Visual State Parity:** Normalize both the Figma target (`PrunedDesignSpec`) and the live browser render (`RenderedDomSnapshot`) into a common comparable schema so diffs map directly to CSS properties and named repo tokens (inspired by [LiveWorkspace, arXiv:2611.12112](https://arxiv.org/html/2611.12112v1)).
 
@@ -25,13 +25,16 @@ figslice/
 │   ├── protocol/                    # Shared Zod schemas & TS types (WS RPC, PrunedSpec, VerifyReport)
 │   │   └── src/
 │   │       ├── rpc.ts               # WebSocket request/response frames
-│   │       ├── spec.ts              # PrunedDesignSpec & AssetManifest schemas
-│   │       └── verify.ts            # VerifyReport, DriftItem, Verdict enums
+│   │       ├── spec.ts              # SerializedNode, PrunedDesignSpec, AssetManifest
+│   │       ├── verify.ts            # VerifyReport, DriftItem, Verdict enums
+│   │       └── icons.ts             # Icon vocabulary shared by plugin and pruner
 │   ├── plugin/                      # Figma Desktop Development Plugin (Sandbox + Minimal UI)
 │   │   ├── manifest.json            # Loopback-only networkAccess (http://localhost:3891, ws://localhost:3891; hostnames only, Figma rejects IP literals)
 │   │   └── src/
 │   │       ├── code.ts              # Figma Plugin API sandbox (40ms yielding, getCSSAsync, exportAsync)
-│   │       ├── preflight.ts         # Auto-Layout & layer-health analyzer / optional fixer
+│   │       ├── serialize.ts         # Node tree + CSS capture, hasImageFill, 40ms yielding
+│   │       ├── preflight.ts         # Auto-Layout audit and geometry-preserving fixer
+│   │       ├── codec.ts             # Pure-JS base64 + SHA-256 (sandbox has no browser crypto)
 │   │       └── ui.html              # Minimal WebSocket client UI (status, pairing token, reconnect)
 │   ├── bridge/                      # Local WebSocket Relay Server (127.0.0.1:3891)
 │   │   └── src/
@@ -41,7 +44,8 @@ figslice/
 │   ├── pruner/                      # Deterministic Figma JSON Pruner & Asset Localizer
 │   │   └── src/
 │   │       ├── prune.ts             # Remove hidden/occluded nodes, flatten single-child wrappers
-│   │       ├── icons.ts             # Merge vector/boolean icon clusters into unified SVG_ASSET
+│   │       ├── icons.ts             # Collapse an icon container into one svg node, keeping its id
+│   │       ├── node-assets.ts       # Which pruned nodes need an svg/png file
 │   │       ├── assets.ts            # Content-hash deduplication & local path binding
 │   │       └── tokens.ts            # Map Figma variables/hex/px to repo CSS variables / Tailwind tokens
 │   ├── verify/                      # Headless Playwright + Visual & Computed-Style Diff Engine
@@ -78,11 +82,12 @@ figslice/
 
 ## 4. End-to-End Data Flow
 
-1. **Capture (`plugin` → `bridge`):** User selects target frame in Figma Desktop. `cli`/`sdk` sends RPC `extractSelection` over local HTTP/WS to `bridge`, which relays to `plugin`. Plugin runs `getCSSAsync()`, reads layout/typography/variables/bounds (yielding every 40ms), exports `ref.png` at configured scale (`1x` or `2x`), and exports vector icon clusters as `.svg` + bitmap fills as `.png`/`.webp`.
+1. **Capture (`plugin` → `bridge`):** User selects target frame in Figma Desktop. `cli`/`sdk` sends RPC `extractSelection` over local HTTP/WS to `bridge`, which relays to `plugin`. Plugin runs `getCSSAsync()`, reads layout/typography/bounds (yielding every 40ms), exports `ref.png` at the configured scale, one `.svg` per icon container (keyed by the container id) and one `.png` per leaf image fill at the same scale. The reply carries `frameId`, `refSha256`, per-asset `role`, and `pendingAssetIds`/`pendingRef` when bytes travel through chunked `exportNodeAsset` instead.
 2. **Prune & Ground (`pruner`):** Raw node tree is pruned in Node/Bun:
    - Strip nodes with `visible === false`, `opacity === 0`, or 100% occluded by opaque layers above.
    - Flatten redundant single-child unstyled `GROUP`/`FRAME` wrappers.
    - Convert coordinates relative to the root frame origin; round floats to 2 decimal places.
+   - Validate the raw tree with `serializedNodeSchema` before pruning.
    - Deduplicate exported assets by SHA-256 content hash and rewrite `imageRef` to relative local paths (`assets/icon-check.svg`).
    - Resolve Figma variables/hex/spacing against project token config (`tailwind.config` / CSS `:root` variables) to populate `repoToken`.
 3. **Verify (`verify`):** After the AI agent implements the component, `verify` launches/reuses headless Playwright:
@@ -169,7 +174,7 @@ import { createFigSlice } from '@figslice/sdk';
 
 const fs = await createFigSlice({ port: 3891 });
 const health = await fs.preflight(); // Detects non-Auto-Layout frames
-const spec = await fs.extract({ outDir: '.figslice/current', scale: 1 });
+const spec = await fs.extractSelection({ outDir: '.figslice/current', scale: 1 });
 const report = await fs.verify({
   specDir: '.figslice/current',
   url: 'http://localhost:3000/pricing',
@@ -185,6 +190,7 @@ const report = await fs.verify({
 | `figslice preflight [--fix]` | Audit selected Figma frame for missing Auto Layout / unnamed layers. | `0` clean, `1` issues |
 | `figslice extract [--out dir]` | Extract `spec.json`, `ref.png`, and deduplicated local assets from Figma. | `0` ok, `2` disconnected |
 | `figslice verify --url <url> --spec <dir>` | Capture Playwright render, run visual + computed-style diff, output JSON. | `0` pass, `1` drift, `2` error |
+| `figslice mcp` | Optional 2-tool Code-Mode bridge over stdio (`inspect_sdk`, `run_script`). | `0` clean exit |
 
 ## 7. Security & Local Boundary Model
 

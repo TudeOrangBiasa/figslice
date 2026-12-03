@@ -165,10 +165,19 @@ function asLayoutNode(found: BaseNode | null): FixTarget | undefined {
 }
 
 const HEAVY_PAYLOAD_BYTES = 8 * 1024 * 1024;
-// One WS frame caps at 16MB; a single base64 string above this would close the
-// socket before the SDK could read it.
-const MAX_ASSET_BASE64 = 12 * 1024 * 1024;
+// A whole asset stays inline only while its base64 fits one comfortable frame.
+const INLINE_ASSET_BYTES = 6 * 1024 * 1024;
+// Larger assets travel in chunks; 8MB of bytes encodes to ~10.7MB of base64.
+const CHUNK_BYTES = 8 * 1024 * 1024;
 const DEFAULT_MAX_NODES = 1500;
+
+type CachedAsset = { bytes: Uint8Array; sha256: string; mime: string };
+const assetCache = new Map<string, CachedAsset>();
+
+function cacheAsset(key: string, asset: CachedAsset): void {
+  if (assetCache.size >= 4) assetCache.clear();
+  assetCache.set(key, asset);
+}
 
 type RawTree = { children?: readonly RawTree[] };
 
@@ -225,8 +234,18 @@ async function extractSelection(
     return { error: { code: "INVALID_PARAMS", message: "Selected node cannot be exported." } };
   }
 
+  assetCache.clear();
   const stats = { cssFailures: 0 };
   const rawTree = await serializeTree(root, stats);
+  const treeBytes = utf8ByteLength(JSON.stringify(rawTree));
+  if (treeBytes > INLINE_ASSET_BYTES) {
+    return {
+      error: {
+        code: "NODE_TOO_LARGE",
+        message: `The node tree for "${root.name}" is too large to transfer (${treeBytes} bytes). Slice a smaller frame or hide decorative layers.`
+      }
+    };
+  }
   if (countNodes(rawTree) > maxNodes) {
     return {
       error: {
@@ -237,21 +256,14 @@ async function extractSelection(
   }
 
   const refBytes = await root.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
-  let refPngBase64 = toBase64(refBytes);
   const refSha256 = sha256Hex(refBytes);
-  if (refPngBase64.length > MAX_ASSET_BASE64) {
-    return {
-      error: {
-        code: "NODE_TOO_LARGE",
-        message: `The reference PNG for "${root.name}" is too large to transfer. Extract at scale 1 or slice a smaller frame.`
-      }
-    };
-  }
+  let pendingRef = refBytes.length > INLINE_ASSET_BYTES;
+  let refPngBase64 = pendingRef ? "" : toBase64(refBytes);
 
   const assets: WireAsset[] = [];
   const pendingAssetIds: string[] = [];
   if (includeAssets) {
-    let projected = utf8ByteLength(JSON.stringify(rawTree)) + refPngBase64.length;
+    let projected = treeBytes + refPngBase64.length;
     for (const { node, role } of collectExportables(root)) {
       // Stop exporting once the reply would be heavy; the rest is refetched.
       if (projected > HEAVY_PAYLOAD_BYTES) {
@@ -262,14 +274,10 @@ async function extractSelection(
         role === "svg"
           ? await node.exportAsync({ format: "SVG" })
           : await node.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
-      const base64 = toBase64(bytes);
-      if (base64.length > MAX_ASSET_BASE64) {
-        return {
-          error: {
-            code: "NODE_TOO_LARGE",
-            message: `Asset "${node.name}" is too large to transfer. Extract at scale 1 or replace the image with a smaller one.`
-          }
-        };
+      const base64 = bytes.length > INLINE_ASSET_BYTES ? "" : toBase64(bytes);
+      if (base64 === "") {
+        pendingAssetIds.push(node.id);
+        continue;
       }
       assets.push({
         assetKey: node.id,
@@ -284,8 +292,7 @@ async function extractSelection(
 
   // Over budget, drop the refetchable bytes first. The ref PNG has its own
   // pending flag because an oversized frame cannot be re-requested per asset.
-  let pendingRef = false;
-  if (flattenedSize(rawTree, refPngBase64, assets) > HEAVY_PAYLOAD_BYTES) {
+  if (!pendingRef && flattenedSize(rawTree, refPngBase64, assets) > HEAVY_PAYLOAD_BYTES) {
     for (const a of assets) {
       if (!pendingAssetIds.includes(a.assetKey)) pendingAssetIds.push(a.assetKey);
       a.base64 = "";
@@ -381,28 +388,46 @@ figma.ui.onmessage = async (msg: UiRequest) => {
           break;
         }
         const scale = msg.params["scale"] === 2 ? 2 : 1;
-        const bytes =
-          format === "PNG"
-            ? await found.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } })
-            : await found.exportAsync({ format: "SVG" });
-        const base64 = toBase64(bytes);
-        if (base64.length > MAX_ASSET_BASE64) {
+        const key = `${nodeId}|${format}|${scale}`;
+        let asset = assetCache.get(key);
+        if (asset === undefined) {
+          const bytes =
+            format === "PNG"
+              ? await found.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } })
+              : await found.exportAsync({ format: "SVG" });
+          asset = {
+            bytes,
+            sha256: sha256Hex(bytes),
+            mime: format === "SVG" ? "image/svg+xml" : "image/png"
+          };
+          cacheAsset(key, asset);
+        }
+        const offsetRaw = msg.params["offset"];
+        const offset =
+          typeof offsetRaw === "number" && Number.isInteger(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
+        if (offset >= asset.bytes.length) {
           reply({
             ok: false,
-            error: {
-              code: "NODE_TOO_LARGE",
-              message: `Node ${nodeId} is too large to transfer in one frame. Extract at scale 1.`
-            }
+            error: { code: "INVALID_PARAMS", message: `offset ${offset} is past the end of node ${nodeId}.` }
           });
           break;
         }
+        const maxRaw = msg.params["maxBytes"];
+        const maxBytes =
+          typeof maxRaw === "number" && Number.isInteger(maxRaw) && maxRaw > 0
+            ? Math.min(maxRaw, CHUNK_BYTES)
+            : CHUNK_BYTES;
+        const slice = asset.bytes.subarray(offset, offset + maxBytes);
+        const nextOffset = offset + slice.length < asset.bytes.length ? offset + slice.length : undefined;
+        if (nextOffset === undefined) assetCache.delete(key);
         reply({
           ok: true,
           result: {
             assetKey: nodeId,
-            mime: format === "SVG" ? "image/svg+xml" : "image/png",
-            base64,
-            sha256: sha256Hex(bytes)
+            mime: asset.mime,
+            base64: toBase64(slice),
+            sha256: asset.sha256,
+            ...(nextOffset === undefined ? {} : { nextOffset })
           }
         });
         break;

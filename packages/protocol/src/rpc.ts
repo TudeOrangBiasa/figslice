@@ -27,7 +27,10 @@ export const extractSelectionParamsSchema = z.object({
 const exportNodeAssetParamsSchema = z.object({
   nodeId: z.string().min(1),
   format: z.enum(["SVG", "PNG"]),
-  scale: scaleSchema.optional()
+  scale: scaleSchema.optional(),
+  // Byte range for chunked transfer; omit for the first chunk.
+  offset: z.number().int().nonnegative().optional(),
+  maxBytes: z.number().int().positive().optional()
 });
 
 function requestVariant<M extends RpcMethod, P extends z.ZodTypeAny>(method: M, params: P) {
@@ -153,8 +156,10 @@ export type ExtractSelectionResult = z.infer<typeof extractSelectionResultSchema
 export const exportNodeAssetResultSchema = z.object({
   assetKey: z.string().min(1),
   mime: z.string().min(1),
+  // One chunk of the asset; sha256 always covers the full asset.
   base64: z.string().min(1),
-  sha256: z.string().min(1)
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  nextOffset: z.number().int().positive().optional()
 });
 export type ExportNodeAssetResult = z.infer<typeof exportNodeAssetResultSchema>;
 

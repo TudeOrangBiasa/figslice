@@ -161,6 +161,20 @@ await globalThis.figma.ui.onmessage({
 });
 const assetReply = fakeFigma.posted.at(-1);
 
+const chunks = [];
+let chunkOffset = 0;
+for (;;) {
+  await globalThis.figma.ui.onmessage({
+    reqId: `c${chunks.length}`,
+    method: "exportNodeAsset",
+    params: { nodeId: "g1", format: "SVG", maxBytes: 2, ...(chunkOffset === 0 ? {} : { offset: chunkOffset }) }
+  });
+  const chunkReply = fakeFigma.posted.at(-1);
+  chunks.push(chunkReply);
+  if (!chunkReply.ok || chunkReply.result.nextOffset === undefined) break;
+  chunkOffset = chunkReply.result.nextOffset;
+}
+
 process.stdout.write(
   JSON.stringify({
     sandbox: {
@@ -170,6 +184,7 @@ process.stdout.write(
       Buffer: typeof globalThis.Buffer
     },
     reply: extractReply,
-    asset: assetReply
+    asset: assetReply,
+    chunks
   })
 );

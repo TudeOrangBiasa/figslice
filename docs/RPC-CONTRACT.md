@@ -63,7 +63,7 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 | `preflightAudit` | SDK → Bridge → Plugin | `{}` | `{ clean: boolean, issues: Array<{ nodeId, nodeName, rule: 'NO_AUTO_LAYOUT' \| 'GENERIC_NAME' \| 'OVERLAPPING_SIBLINGS', suggestion }> }` |
 | `preflightFix` | SDK → Bridge → Plugin | `{ nodeIds?: string[] }` | Applies safe Auto Layout wrapping in 1 undo step (`figma.commitUndo()`); returns `{ fixedCount, skippedIds }` |
 | `extractSelection` | SDK → Bridge → Plugin | `{ scale: 1 \| 2, includeAssets: boolean, maxNodes?: number }` | `{ frameId, frameName, viewport, scale, rawTree, refPngBase64, refSha256, assets: Array<{ assetKey, role: 'svg' \| 'image', mime, base64, sha256 }>, pendingAssetIds?, pendingRef?, cssFailures? }` |
-| `exportNodeAsset` | SDK → Bridge → Plugin | `{ nodeId: string, format: 'SVG' \| 'PNG', scale?: 1 \| 2 }` | `{ assetKey, mime, base64, sha256 }`. `scale` applies to PNG and must be honored. |
+| `exportNodeAsset` | SDK → Bridge → Plugin | `{ nodeId: string, format: 'SVG' \| 'PNG', scale?: 1 \| 2, offset?: number, maxBytes?: number }` | `{ assetKey, mime, base64, sha256, nextOffset? }`. `sha256` always covers the full asset; `nextOffset` means another chunk follows. |
 
 ## 4. Large Binary Payload Handling
 
@@ -71,7 +71,8 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 - If `extractSelection` payload exceeds **8 MB** (e.g., high-res hero images at `2x`), plugin MUST blank the `base64` of every entry in `assets` (they are all refetchable), return `pendingAssetIds: string[]`, and let `bridge`/`sdk` fetch each asset sequentially via `exportNodeAsset` using its `role` to pick SVG or PNG.
 - If the payload is still over budget after that, plugin MUST also blank `refPngBase64` and set `pendingRef: true`; `sdk` refetches the frame PNG with `exportNodeAsset({ nodeId: frameId, format: 'PNG', scale })`. The node tree itself is never dropped.
 - Every binary payload MUST include a lowercase hex `sha256` checksum; `sdk` recomputes it over the decoded bytes and fails the extract with `PLUGIN_ERROR` on a mismatch. `refPngBase64` carries `refSha256`.
-- A single asset or reference above **12 MB** of base64 cannot cross one 16 MB WS frame. The plugin returns `NODE_TOO_LARGE` instead of letting the socket close. Extract at scale 1 or slice a smaller frame.
+- Large assets and the reference PNG travel in chunks through `exportNodeAsset`. Each chunk is at most 8 MB of bytes (~10.7 MB of base64), safely under the 16 MB frame cap, and `sha256` always covers the full asset so the SDK verifies after joining.
+- The node tree itself is never chunked. A tree above 6 MB of UTF-8 is rejected with `NODE_TOO_LARGE`.
 
 ## 5. Canonical Error Codes
 
@@ -82,7 +83,7 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 | `PLUGIN_DISCONNECTED` | `503` | `2` | No Figma plugin connected after 30s resume window. Open FigSlice plugin in Figma Desktop. |
 | `EMPTY_SELECTION` | `400` | `2` | User has not selected a frame/component in Figma. Select 1 target node and retry. |
 | `MULTI_SELECTION_UNSUPPORTED` | `400` | `2` | More than 1 top-level node selected for single-frame `extractSelection`. Select 1 root frame. |
-| `NODE_TOO_LARGE` | `422` | `2` | Node count exceeds `maxNodes` (default `1500`). Slice a narrower section or component. |
+| `NODE_TOO_LARGE` | `422` | `2` | Node count exceeds `maxNodes` (default `1500`), or the serialized tree exceeds 6 MB of UTF-8. Slice a narrower section or component. |
 | `RPC_TIMEOUT` | `504` | `2` | Plugin did not respond within `60s` (not marked busy). Restart plugin in Figma. |
 | `INVALID_PARAMS` | `400` | `2` | Zod validation failed on request parameters. |
 | `PLUGIN_ERROR` | `500` | `2` | The plugin threw while serving the request (export failure, sandbox restriction, font missing). The message carries the raw error. |

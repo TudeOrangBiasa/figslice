@@ -124,12 +124,23 @@ describe("sdk", () => {
     await expect(fs.extractSelection({ outDir, scale: 1 })).rejects.toThrow(/older protocol/);
   });
 
-  it("refetches an oversized ref PNG through pendingRef", async () => {
+  it("refetches an oversized ref PNG in chunks through pendingRef", async () => {
     const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
     const pngSha = createHash("sha256").update(png).digest("hex");
+    let chunkCalls = 0;
     const { port, token } = await startFakeBridge((m) => {
       if (m.method === "exportNodeAsset") {
-        return { assetKey: "10:1", mime: "image/png", base64: png.toString("base64"), sha256: pngSha };
+        chunkCalls += 1;
+        const offset = typeof m.params["offset"] === "number" ? m.params["offset"] : 0;
+        const slice = png.subarray(offset, offset + 4);
+        const next = offset + slice.length < png.length ? offset + slice.length : undefined;
+        return {
+          assetKey: "10:1",
+          mime: "image/png",
+          base64: slice.toString("base64"),
+          sha256: pngSha,
+          ...(next === undefined ? {} : { nextOffset: next })
+        };
       }
       if (m.method !== "extractSelection") return undefined;
       return {
@@ -147,6 +158,7 @@ describe("sdk", () => {
     const outDir = mkdtempSync(join(tmpdir(), "figslice-sdk-pending-ref-"));
     const fs = await createFigSlice({ port, token });
     const out = await fs.extractSelection({ outDir, scale: 1 });
+    expect(chunkCalls).toBe(3);
     expect(readFileSync(out.refPath)).toEqual(png);
   });
 

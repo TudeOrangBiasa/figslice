@@ -23,7 +23,7 @@ Read these documents in order before writing any code:
 - **Package Manager:** `pnpm` only. Do not commit `package-lock.json` or `yarn.lock`.
 - **TypeScript:** Strict mode enabled (`strict: true`, `noUncheckedIndexedAccess: true`). Avoid `any`; use `unknown` + Zod parsing at all RPC, file I/O, and CLI boundaries.
 - **Module Format:** ESM (`"type": "module"`) for all Node/Bun packages (`protocol`, `bridge`, `pruner`, `verify`, `sdk`, `cli`). Only `packages/plugin` compiles `code.ts` to IIFE.
-- **Upstream MIT Attribution:** When adapting patterns from `awdr74100/figwright`, `M00N7682/imugi`, `kosaki08/uimatch`, or `jeltehomminga/figma-design-skills`, preserve MIT attribution notes in `NOTICE` / `README.md`.
+- **Upstream MIT Attribution:** When adapting patterns from `awdr74100/figwright`, `M00N7682/imugi`, `kosaki08/uimatch`, `jeltehomminga/figma-design-skills`, or `tercumantanumut/sunnysideFigma-Context-MCP`, preserve MIT attribution notes in `NOTICE` / `README.md`.
 
 ## 3. Standard Commands
 

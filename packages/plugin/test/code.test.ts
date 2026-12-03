@@ -112,8 +112,8 @@ describe("code.ts rpc", () => {
     if (!framed.ok) expect(framed.error.code).toBe("NODE_TOO_LARGE");
   });
 
-  it("strips heavy assets into pendingAssetIds", async () => {
-    selection = [frame("10:1", "PricingCard", [vector("10:5", 9 * 1024 * 1024)])];
+  it("defers an asset that would not fit one frame", async () => {
+    selection = [frame("10:1", "PricingCard", [vector("10:5", 7 * 1024 * 1024)])];
     const framed = rpcResponseSchema.parse(await rpc("extractSelection", {}));
     expect(framed.ok).toBe(true);
     if (!framed.ok) throw new Error("expected ok");
@@ -121,7 +121,7 @@ describe("code.ts rpc", () => {
     expect(parsed.success).toBe(true);
     if (!parsed.success) throw new Error("result failed protocol validation");
     expect(parsed.data.pendingAssetIds).toEqual(["10:5"]);
-    expect(parsed.data.assets[0]?.base64).toBe("");
+    expect(parsed.data.assets).toEqual([]);
   });
 
   it("returns inline assets for light payloads", async () => {
@@ -168,6 +168,15 @@ describe("code.ts rpc", () => {
     expect(framed.result).toEqual({ fixedCount: 1, skippedIds: [] });
     expect(target.layoutMode).toBe("HORIZONTAL");
     expect(target.itemSpacing).toBe(12);
+  });
+
+  it("rejects a tree too large for one frame instead of killing the socket", async () => {
+    const huge = frame("30:1", "Huge") as { characters?: string };
+    huge.characters = "a".repeat(7 * 1024 * 1024);
+    selection = [huge];
+    const framed = rpcResponseSchema.parse(await rpc("extractSelection", {}));
+    expect(framed.ok).toBe(false);
+    if (!framed.ok) expect(framed.error.code).toBe("NODE_TOO_LARGE");
   });
 
   it("validates exportNodeAsset format and node", async () => {
