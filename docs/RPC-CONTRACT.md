@@ -62,7 +62,7 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 | `getSelectionMeta` | SDK → Bridge → Plugin | `{}` | Array of `{ id, name, type, width, height, childCount }` for current selection |
 | `preflightAudit` | SDK → Bridge → Plugin | `{}` | `{ clean: boolean, issues: Array<{ nodeId, nodeName, rule: 'NO_AUTO_LAYOUT' \| 'GENERIC_NAME' \| 'OVERLAPPING_SIBLINGS', suggestion }> }` |
 | `preflightFix` | SDK → Bridge → Plugin | `{ nodeIds?: string[] }` | Applies safe Auto Layout wrapping in 1 undo step (`figma.commitUndo()`); returns `{ fixedCount, skippedIds }` |
-| `extractSelection` | SDK → Bridge → Plugin | `{ scale: 1 \| 2, includeAssets: boolean, maxNodes?: number }` | `{ frameId, frameName, viewport, scale, rawTree, refPngBase64, assets: Array<{ assetKey, role: 'svg' \| 'image', mime, base64, sha256 }>, pendingAssetIds?, pendingRef?, cssFailures? }` |
+| `extractSelection` | SDK → Bridge → Plugin | `{ scale: 1 \| 2, includeAssets: boolean, maxNodes?: number }` | `{ frameId, frameName, viewport, scale, rawTree, refPngBase64, refSha256, assets: Array<{ assetKey, role: 'svg' \| 'image', mime, base64, sha256 }>, pendingAssetIds?, pendingRef?, cssFailures? }` |
 | `exportNodeAsset` | SDK → Bridge → Plugin | `{ nodeId: string, format: 'SVG' \| 'PNG', scale?: 1 \| 2 }` | `{ assetKey, mime, base64, sha256 }`. `scale` applies to PNG and must be honored. |
 
 ## 4. Large Binary Payload Handling
@@ -70,7 +70,8 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 - Maximum single WS frame size: **16 MB** (`maxPayload: 16 * 1024 * 1024`).
 - If `extractSelection` payload exceeds **8 MB** (e.g., high-res hero images at `2x`), plugin MUST blank the `base64` of every entry in `assets` (they are all refetchable), return `pendingAssetIds: string[]`, and let `bridge`/`sdk` fetch each asset sequentially via `exportNodeAsset` using its `role` to pick SVG or PNG.
 - If the payload is still over budget after that, plugin MUST also blank `refPngBase64` and set `pendingRef: true`; `sdk` refetches the frame PNG with `exportNodeAsset({ nodeId: frameId, format: 'PNG', scale })`. The node tree itself is never dropped.
-- Every binary payload MUST include a lowercase hex `sha256` checksum computed before/verified after transfer (or verified by `packages/pruner` upon decode).
+- Every binary payload MUST include a lowercase hex `sha256` checksum; `sdk` recomputes it over the decoded bytes and fails the extract with `PLUGIN_ERROR` on a mismatch. `refPngBase64` carries `refSha256`.
+- A single asset or reference above **12 MB** of base64 cannot cross one 16 MB WS frame. The plugin returns `NODE_TOO_LARGE` instead of letting the socket close. Extract at scale 1 or slice a smaller frame.
 
 ## 5. Canonical Error Codes
 
