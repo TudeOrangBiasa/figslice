@@ -36,7 +36,10 @@ function collectExportables(root: SceneNode): Exportable[] {
   const out: Exportable[] = [];
   const walk = (node: SceneNode) => {
     const kids = "children" in node ? (node.children as readonly SceneNode[]) : undefined;
-    const visibleKids = kids?.filter((k) => k.visible !== false && (k.opacity ?? 1) > 0);
+    const visibleKids = kids?.filter((k) => {
+      if (k.visible === false) return false;
+      return !("opacity" in k) || k.opacity > 0;
+    });
     if (isIconContainer({ type: node.type, children: visibleKids }) && isExportable(node)) {
       out.push({ node, role: "svg" });
       return;
@@ -69,7 +72,11 @@ function asLayoutNode(found: BaseNode | null): FixTarget | undefined {
     !("layoutMode" in found) ||
     !("itemSpacing" in found) ||
     !("paddingTop" in found) ||
-    !("counterAxisAlignItems" in found)
+    !("primaryAxisAlignItems" in found) ||
+    !("counterAxisAlignItems" in found) ||
+    !("primaryAxisSizingMode" in found) ||
+    !("counterAxisSizingMode" in found) ||
+    !("layoutWrap" in found)
   ) {
     return undefined;
   }
@@ -80,7 +87,11 @@ function asLayoutNode(found: BaseNode | null): FixTarget | undefined {
     paddingRight: number;
     paddingBottom: number;
     paddingLeft: number;
+    primaryAxisAlignItems: string;
     counterAxisAlignItems: string;
+    primaryAxisSizingMode: string;
+    counterAxisSizingMode: string;
+    layoutWrap: string;
   };
   return {
     get layoutMode() {
@@ -119,11 +130,35 @@ function asLayoutNode(found: BaseNode | null): FixTarget | undefined {
     set paddingLeft(v: number) {
       target.paddingLeft = v;
     },
+    get primaryAxisAlignItems() {
+      return target.primaryAxisAlignItems;
+    },
+    set primaryAxisAlignItems(v: string) {
+      target.primaryAxisAlignItems = v;
+    },
     get counterAxisAlignItems() {
       return target.counterAxisAlignItems;
     },
     set counterAxisAlignItems(v: string) {
       target.counterAxisAlignItems = v;
+    },
+    get primaryAxisSizingMode() {
+      return target.primaryAxisSizingMode;
+    },
+    set primaryAxisSizingMode(v: string) {
+      target.primaryAxisSizingMode = v;
+    },
+    get counterAxisSizingMode() {
+      return target.counterAxisSizingMode;
+    },
+    set counterAxisSizingMode(v: string) {
+      target.counterAxisSizingMode = v;
+    },
+    get layoutWrap() {
+      return target.layoutWrap;
+    },
+    set layoutWrap(v: string) {
+      target.layoutWrap = v;
     }
   };
 }

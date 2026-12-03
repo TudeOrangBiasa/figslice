@@ -31,7 +31,11 @@ function target(): FixTarget {
     paddingRight: 4,
     paddingBottom: 4,
     paddingLeft: 4,
-    counterAxisAlignItems: "MIN"
+    primaryAxisAlignItems: "MIN",
+    counterAxisAlignItems: "MIN",
+    primaryAxisSizingMode: "AUTO",
+    counterAxisSizingMode: "AUTO",
+    layoutWrap: "WRAP"
   };
 }
 
@@ -109,6 +113,28 @@ describe("planPreflightFix", () => {
     expect(planPreflightFix(selection)).toEqual([]);
   });
 
+  it("skips a child that sits 4px off the cross-axis centerline", () => {
+    const selection = [
+      frame("1:1", "AlmostCentered", [rect("1:2", "A", 20, 80, 60, 40), rect("1:3", "B", 92, 84, 60, 40)])
+    ];
+    expect(planPreflightFix(selection)).toEqual([]);
+  });
+
+  it("skips absolute children because they do not join the flow", () => {
+    const absolute = rect("1:3", "Badge", 92, 80, 60, 40);
+    const selection = [
+      frame("1:1", "WithBadge", [{ ...rect("1:2", "A", 20, 80, 60, 40) }, { ...absolute, layoutPositioning: "ABSOLUTE" }])
+    ];
+    expect(planPreflightFix(selection)).toEqual([]);
+  });
+
+  it("skips a child that overhangs the container so padding stays non-negative", () => {
+    const selection = [
+      frame("1:1", "Overhang", [rect("1:2", "A", -0.5, 80, 60, 40), rect("1:3", "B", 71.5, 80, 60, 40)])
+    ];
+    expect(planPreflightFix(selection)).toEqual([]);
+  });
+
   it("skips layouts whose per-gap tolerance would accumulate", () => {
     const selection = [
       frame("1:1", "Drifting", [
@@ -162,7 +188,34 @@ describe("applyPreflightFix", () => {
       paddingRight: 148,
       paddingBottom: 0,
       paddingLeft: 20,
-      counterAxisAlignItems: "CENTER"
+      primaryAxisAlignItems: "MIN",
+      counterAxisAlignItems: "CENTER",
+      primaryAxisSizingMode: "FIXED",
+      counterAxisSizingMode: "FIXED",
+      layoutWrap: "NO_WRAP"
     });
+  });
+
+  it("reports a node whose write throws and still commits the undo step", () => {
+    let undos = 0;
+    const locked = target();
+    Object.defineProperty(locked, "layoutMode", {
+      set() {
+        throw new Error("locked layer");
+      },
+      configurable: true
+    });
+    const api: FixApi = {
+      commitUndo: () => {
+        undos += 1;
+      },
+      findNode: (id) => (id === "1:1" ? locked : undefined)
+    };
+    const out = applyPreflightFix(
+      [{ nodeId: "1:1", mode: "HORIZONTAL", itemSpacing: 0, padding: [0, 0, 0, 0] }],
+      api
+    );
+    expect(out).toEqual({ fixedCount: 0, skippedIds: ["1:1"] });
+    expect(undos).toBe(1);
   });
 });

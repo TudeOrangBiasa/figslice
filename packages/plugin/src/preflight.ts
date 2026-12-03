@@ -4,6 +4,7 @@ export type AuditNode = {
   name: string;
   type: string;
   layoutMode?: string;
+  layoutPositioning?: string;
   absoluteBoundingBox?: { x: number; y: number; width: number; height: number } | null;
   children?: readonly AuditNode[];
 };
@@ -27,7 +28,6 @@ const CONTAINER_TYPES: Readonly<Record<string, true>> = {
 
 const GENERIC_NAME_RE = /^(Frame|Rectangle|Ellipse|Group|Vector|Text|Component|Instance)\s*\d+$/;
 
-const ROW_TOLERANCE_PX = 4;
 const GEOMETRY_TOLERANCE_PX = 1;
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -52,12 +52,6 @@ function boxesOverlap(a: Box, b: Box): boolean {
     (a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height) ||
     (b.x <= a.x && b.y <= a.y && b.x + b.width >= a.x + a.width && b.y + b.height >= a.y + a.height);
   return !covers;
-}
-
-function aligned(values: number[]): boolean {
-  const first = values[0];
-  if (first === undefined) return false;
-  return values.every((v) => Math.abs(v - first) <= ROW_TOLERANCE_PX);
 }
 
 /** Uniform gap, or undefined when the spacing is irregular enough that reflow would shift pixels. */
@@ -145,6 +139,7 @@ export function planPreflightFix(selection: readonly AuditNode[]): FixPlanStep[]
         container !== undefined &&
         container !== null &&
         CONTAINER_TYPES[node.type] === true &&
+        (node.children ?? []).every((k) => k.layoutPositioning !== "ABSOLUTE") &&
         placed.length >= 2 &&
         node.layoutMode !== "HORIZONTAL" &&
         node.layoutMode !== "VERTICAL"
@@ -165,13 +160,13 @@ function planAxis(node: AuditNode, container: Box, placed: Placed[]): FixPlanSte
   const containerCenterY = container.y + container.height / 2;
   const containerCenterX = container.x + container.width / 2;
 
+  // CENTER snaps every child to the container centerline, so each child must
+  // already sit on it; a 4px band around the first child is not enough.
   const isRow =
-    aligned(rowCenters) &&
-    Math.abs((rowCenters[0] ?? containerCenterY) - containerCenterY) <= GEOMETRY_TOLERANCE_PX &&
+    rowCenters.every((c) => Math.abs(c - containerCenterY) <= GEOMETRY_TOLERANCE_PX) &&
     placed.every((p, i) => i === 0 || p.box.x > (placed[i - 1]?.box.x ?? p.box.x));
   const isColumn =
-    aligned(colCenters) &&
-    Math.abs((colCenters[0] ?? containerCenterX) - containerCenterX) <= GEOMETRY_TOLERANCE_PX &&
+    colCenters.every((c) => Math.abs(c - containerCenterX) <= GEOMETRY_TOLERANCE_PX) &&
     placed.every((p, i) => i === 0 || p.box.y > (placed[i - 1]?.box.y ?? p.box.y));
   if (isRow === isColumn) return undefined;
 
@@ -184,7 +179,7 @@ function planAxis(node: AuditNode, container: Box, placed: Placed[]): FixPlanSte
     if (first === undefined || last === undefined) return undefined;
     const left = first.box.x - container.x;
     const right = container.x + container.width - (last.box.x + last.box.width);
-    if (left < -GEOMETRY_TOLERANCE_PX || right < -GEOMETRY_TOLERANCE_PX) return undefined;
+    if (left < 0 || right < 0) return undefined;
     // Per-gap tolerance accumulates across children; simulate the reflow and
     // reject when any child would land more than 1px from where it is now.
     let cursor = container.x + left;
@@ -203,7 +198,7 @@ function planAxis(node: AuditNode, container: Box, placed: Placed[]): FixPlanSte
   if (first === undefined || last === undefined) return undefined;
   const top = first.box.y - container.y;
   const bottom = container.y + container.height - (last.box.y + last.box.height);
-  if (top < -GEOMETRY_TOLERANCE_PX || bottom < -GEOMETRY_TOLERANCE_PX) return undefined;
+  if (top < 0 || bottom < 0) return undefined;
   let cursor = container.y + top;
   for (const p of placed) {
     if (Math.abs(cursor - p.box.y) > GEOMETRY_TOLERANCE_PX) return undefined;
@@ -220,7 +215,11 @@ export type FixTarget = {
   paddingRight: number;
   paddingBottom: number;
   paddingLeft: number;
+  primaryAxisAlignItems: string;
   counterAxisAlignItems: string;
+  primaryAxisSizingMode: string;
+  counterAxisSizingMode: string;
+  layoutWrap: string;
 };
 
 export type FixApi = {
@@ -235,22 +234,35 @@ export function applyPreflightFix(
 ): { fixedCount: number; skippedIds: string[] } {
   let fixedCount = 0;
   const skippedIds: string[] = [];
-  for (const step of plan) {
-    const target = api.findNode(step.nodeId);
-    if (target === undefined) {
-      skippedIds.push(step.nodeId);
-      continue;
+  try {
+    for (const step of plan) {
+      const target = api.findNode(step.nodeId);
+      if (target === undefined) {
+        skippedIds.push(step.nodeId);
+        continue;
+      }
+      try {
+        const [top, right, bottom, left] = step.padding;
+        target.layoutMode = step.mode;
+        target.itemSpacing = step.itemSpacing;
+        target.paddingTop = top;
+        target.paddingRight = right;
+        target.paddingBottom = bottom;
+        target.paddingLeft = left;
+        target.primaryAxisAlignItems = "MIN";
+        target.counterAxisAlignItems = "CENTER";
+        // Pinning both axes keeps the frame size the geometry proof assumed:
+        // an AUTO counter axis would shrink the frame to its tallest child.
+        target.primaryAxisSizingMode = "FIXED";
+        target.counterAxisSizingMode = "FIXED";
+        target.layoutWrap = "NO_WRAP";
+        fixedCount += 1;
+      } catch {
+        skippedIds.push(step.nodeId);
+      }
     }
-    const [top, right, bottom, left] = step.padding;
-    target.layoutMode = step.mode;
-    target.itemSpacing = step.itemSpacing;
-    target.paddingTop = top;
-    target.paddingRight = right;
-    target.paddingBottom = bottom;
-    target.paddingLeft = left;
-    target.counterAxisAlignItems = "CENTER";
-    fixedCount += 1;
+  } finally {
+    api.commitUndo();
   }
-  api.commitUndo();
   return { fixedCount, skippedIds };
 }
