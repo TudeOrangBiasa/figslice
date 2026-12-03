@@ -36,7 +36,7 @@ Berbeda dari server MCP konvensional yang membombardir *context window* LLM deng
 ### Journey 1: Zero-Friction 1x Setup (< 3 Menit)
 1. Developer menjalankan `npx figslice init` (menginstal Chromium Playwright bila belum ada, membuat `figslice.config.json`, mengekstrak folder plugin Figma ke `~/.figslice/plugin/`, dan menyalin `SKILL.md` / snippet `AGENTS.md`).
 2. Di Figma Desktop (Free Plan): `Plugins → Development → Import plugin from manifest…` lalu pilih `~/.figslice/plugin/manifest.json`.
-3. Developer membuka plugin FigSlice di file desain; status langsung berubah menjadi `Connected (127.0.0.1:3891)`.
+3. Developer membuka plugin FigSlice di file desain; status langsung berubah menjadi `Connected (localhost:3891)`.
 
 ### Journey 2: Closed-Loop 1:1 Slicing (Extract → Build → Verify)
 1. Developer memilih 1 frame/komponen di Figma Desktop dan memberi perintah ke AI agent: *"Slice seleksi Figma saat ini ke `src/components/PricingCard.tsx` sampai match 1:1."*

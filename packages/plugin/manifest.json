@@ -5,7 +5,8 @@
   "main": "code.js",
   "editorType": ["figma"],
   "ui": "ui.html",
+  "documentAccess": "dynamic-page",
   "networkAccess": {
-    "allowedDomains": ["http://127.0.0.1:3891", "ws://127.0.0.1:3891"]
+    "allowedDomains": ["http://localhost:3891", "ws://localhost:3891"]
   }
 }

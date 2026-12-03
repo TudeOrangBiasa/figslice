@@ -33,10 +33,10 @@
       const port = document.getElementById('port').value || '3891';
       const token = document.getElementById('token').value;
       if (ws) ws.close();
-      ws = new WebSocket('ws://127.0.0.1:' + port + '/ws');
+      ws = new WebSocket('ws://localhost:' + port + '/ws');
       ws.onopen = () => {
         ws.send(JSON.stringify({ token }));
-        setStatus(true, 'Connected (127.0.0.1:' + port + ')');
+        setStatus(true, 'Connected (localhost:' + port + ')');
       };
       ws.onmessage = (ev) => {
         let msg;

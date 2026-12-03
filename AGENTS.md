@@ -12,7 +12,7 @@ Read these documents in order before writing any code:
 
 - **Zero Figma REST API / Dev Mode Dependency:** Never introduce `FIGMA_TOKEN`, `api.figma.com` calls, or Dev Mode-only APIs anywhere in the codebase. Everything must run on Figma Desktop Free Plan via the local Plugin API bridge.
 - **Code-Mode First (No Raw MCP Bloat):** Expose capabilities via `@figslice/sdk` (typed TypeScript API) and `figslice` CLI. Do NOT create per-operation MCP tools. Only Milestone `M6` may add an optional 2-tool Code-Mode MCP wrapper (`inspect_sdk`, `run_script`).
-- **Strict Loopback Security:** `packages/bridge` MUST bind exclusively to `127.0.0.1` and validate `Host`, `Origin`, and timing-safe Bearer tokens. `packages/plugin/manifest.json` MUST allow only `http://127.0.0.1:3891` and `ws://127.0.0.1:3891`.
+- **Strict Loopback Security:** `packages/bridge` MUST bind exclusively to `127.0.0.1` and validate `Host`, `Origin`, and timing-safe Bearer tokens. `packages/plugin/manifest.json` MUST allow only `http://localhost:3891` and `ws://localhost:3891` (hostname form: Figma's validator rejects IP literals).
 - **Figma Sandbox Bundle Constraint:** `packages/plugin/src/code.ts` MUST be bundled with `esbuild` as a single-file **IIFE** (`format: 'iife'`, `target: 'es2020'`). Never emit ESM `import`/`export` statements into the compiled Figma plugin main script.
 - **Pure JS Image Pipeline:** Use `pngjs`, `pixelmatch`, `ssim.js`, and `culori` per `docs/DECISIONS.md`. Do NOT add native C++/N-API image dependencies (`sharp`, `canvas`) that break cross-platform `npx` installs.
 - **CLI `stdout` Purity:** When `--json` is passed to any CLI command, write ONLY valid JSON to `stdout`. Route all diagnostics, spinners, and warnings to `stderr`.

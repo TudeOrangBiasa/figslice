@@ -16,13 +16,15 @@ describe("plugin static gate", () => {
   it("declares a Figma editor target and loopback-only network access", async () => {
     const manifest = JSON.parse(await readFile(join(DIST, "manifest.json"), "utf8")) as {
       editorType?: unknown;
+      documentAccess?: unknown;
       networkAccess?: { allowedDomains?: string[] };
     };
     // Figma rejects manifests without editorType at import time.
     expect(Array.isArray(manifest.editorType) && manifest.editorType.includes("figma")).toBe(true);
-    expect(manifest.networkAccess?.allowedDomains).toEqual([
-      "http://127.0.0.1:3891",
-      "ws://127.0.0.1:3891"
-    ]);
+    expect(manifest.documentAccess).toBe("dynamic-page");
+    const domains = manifest.networkAccess?.allowedDomains ?? [];
+    expect(domains).toEqual(["http://localhost:3891", "ws://localhost:3891"]);
+    // Figma's validator accepts hostnames only; an IP literal fails the import.
+    expect(domains.some((d) => /\d+\.\d+\.\d+\.\d+/.test(d))).toBe(false);
   });
 });

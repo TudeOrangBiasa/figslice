@@ -28,7 +28,7 @@ figslice/
 │   │       ├── spec.ts              # PrunedDesignSpec & AssetManifest schemas
 │   │       └── verify.ts            # VerifyReport, DriftItem, Verdict enums
 │   ├── plugin/                      # Figma Desktop Development Plugin (Sandbox + Minimal UI)
-│   │   ├── manifest.json            # Loopback-only networkAccess (http://127.0.0.1:3891, ws://127.0.0.1:3891)
+│   │   ├── manifest.json            # Loopback-only networkAccess (http://localhost:3891, ws://localhost:3891; hostnames only, Figma rejects IP literals)
 │   │   └── src/
 │   │       ├── code.ts              # Figma Plugin API sandbox (40ms yielding, getCSSAsync, exportAsync)
 │   │       ├── preflight.ts         # Auto-Layout & layer-health analyzer / optional fixer
@@ -191,4 +191,4 @@ const report = await fs.verify({
 - **Loopback-Only Bind:** Bridge MUST bind exclusively to `127.0.0.1` (never `0.0.0.0`).
 - **DNS Rebinding & Cross-Origin Protection:** Reject any HTTP/WS request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, or whose `Origin` is not Figma's sandboxed plugin origin (`null` / Figma desktop iframe).
 - **Ephemeral Pairing Token:** Generated on `serve` startup (256-bit random hex), verified with timing-safe comparison, stored only in memory/env—never hardcoded in `manifest.json` or repo files.
-- **Manifest Restriction:** `packages/plugin/manifest.json` MUST set `networkAccess.allowedDomains` to `["http://127.0.0.1:3891", "ws://127.0.0.1:3891"]` only (no wildcards, no remote hosts).
+- **Manifest Restriction:** `packages/plugin/manifest.json` MUST set `networkAccess.allowedDomains` to `["http://localhost:3891", "ws://localhost:3891"]` only (no wildcards, no remote hosts, no IP literals).
