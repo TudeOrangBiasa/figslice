@@ -83,7 +83,8 @@ describe("figslice cli", () => {
     );
 
     const refPng = await screenshot(join(__dirname, "..", "..", "..", "fixtures", "html", "pricing-card-exact.html"));
-    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h16v16H0z"/></svg>').toString("base64");
+    const svgBytes = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h16v16H0z"/></svg>');
+    const svg = svgBytes.toString("base64");
     const bridge = new Bridge({
       port: 0,
       token: TOKEN,
@@ -114,7 +115,7 @@ describe("figslice cli", () => {
               rawTree: pricingRaw,
               refPngBase64: refPng.toString("base64"),
               refSha256: createHash("sha256").update(refPng).digest("hex"),
-              assets: [{ assetKey: "10:5", role: "svg", mime: "image/svg+xml", base64: svg, sha256: "b".repeat(64) }]
+              assets: [{ assetKey: "10:5", role: "svg", mime: "image/svg+xml", base64: svg, sha256: createHash("sha256").update(svgBytes).digest("hex") }]
             }
           })
         );
