@@ -12,12 +12,17 @@ import {
   preflightFixResultSchema,
   applyEditParamsSchema,
   applyEditResultSchema,
+  createImageResultSchema,
+  createPageResultSchema,
+  listPagesResultSchema,
   prunedDesignSpecSchema,
   readNodeResultSchema,
   rpcRequestSchema,
   serializedNodeSchema,
   rpcResponseSchema,
   selectionMetaSchema,
+  setCurrentPageResultSchema,
+  setImageFillResultSchema,
   verifyReportSchema
 } from "../src/index.js";
 
@@ -134,7 +139,12 @@ describe("rpc schemas", () => {
           ]
         }
       },
-      { method: "readNode", params: { nodeId: "10:1" } }
+      { method: "readNode", params: { nodeId: "10:1" } },
+      { method: "listPages", params: {} },
+      { method: "createPage", params: { name: "Author" } },
+      { method: "setCurrentPage", params: { pageId: "1:1" } },
+      { method: "createImage", params: { base64: "aGVsbG8=", x: 0, y: 0, width: 10, height: 10 } },
+      { method: "setImageFill", params: { nodeId: "1:1", base64: "aGVsbG8=" } }
     ];
     for (const c of cases) {
       expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
@@ -304,6 +314,16 @@ describe("applyEdit schema", () => {
         cssFailures: 0
       }).success
     ).toBe(true);
+  });
+});
+
+describe("page and image results", () => {
+  it("parses each envelope", () => {
+    expect(listPagesResultSchema.safeParse({ pages: [{ id: "1:1", name: "Page 1", current: true }], currentPageId: "1:1" }).success).toBe(true);
+    expect(createPageResultSchema.safeParse({ pageId: "1:2", name: "Author" }).success).toBe(true);
+    expect(setCurrentPageResultSchema.safeParse({ pageId: "1:2" }).success).toBe(true);
+    expect(createImageResultSchema.safeParse({ nodeId: "2:1", imageHash: "abc" }).success).toBe(true);
+    expect(setImageFillResultSchema.safeParse({ nodeId: "2:1", imageHash: "abc" }).success).toBe(true);
   });
 });
 

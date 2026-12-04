@@ -76,7 +76,9 @@ checker in `.omp/skills/bridge-session/` prove behavior and protocol.
 Slicing is read-only. Native canvas access lives on `@figslice/sdk`:
 `readNode(nodeId)` returns a raw subtree, and `applyEdit` batches create,
 update, move, resize, and delete in one undo step. `update` covers text and
-fonts, strokes, shadows and blurs, and auto-layout. A second, optional path
+fonts, strokes, shadows and blurs, auto-layout, page management
+(`listPages`, `createPage`, `setCurrentPage`), and image layers or fills
+(`createImage`, `setImageFill`). A second, optional path
 proxies Figwright's catalog: The full Figwright catalog is proxied through Code-Mode:
 `figslice figwright tools --json` lists it, `figslice figwright call <tool>
 --args '<json>' --json` runs one, and `run_script` exposes the same proxy as a

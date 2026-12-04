@@ -1,6 +1,6 @@
 import type { ApplyEditResult, AssetRole, EditOp, Rgba } from "@figslice/protocol";
 import { isIconContainer, isIconNodeType } from "@figslice/protocol/icons";
-import { sha256Hex, toBase64, utf8ByteLength } from "./codec.js";
+import { fromBase64, sha256Hex, toBase64, utf8ByteLength } from "./codec.js";
 import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
 import { hasVisibleImageFill, serializeTree, type SerializableNode } from "./serialize.js";
 
@@ -14,7 +14,12 @@ type UiRequest = {
     | "extractSelection"
     | "exportNodeAsset"
     | "applyEdit"
-    | "readNode";
+    | "readNode"
+    | "listPages"
+    | "createPage"
+    | "setCurrentPage"
+    | "createImage"
+    | "setImageFill";
   params: Record<string, unknown>;
 };
 
@@ -612,6 +617,132 @@ figma.ui.onmessage = async (msg: UiRequest) => {
         }
         const out = await applyEditOps(raw as EditOp[]);
         reply({ ok: true, result: out });
+        break;
+      }
+      case "listPages": {
+        reply({
+          ok: true,
+          result: {
+            pages: figma.root.children.map((page) => ({
+              id: page.id,
+              name: page.name,
+              current: page.id === figma.currentPage.id
+            })),
+            currentPageId: figma.currentPage.id
+          }
+        });
+        break;
+      }
+      case "createPage": {
+        const rawName = msg.params["name"];
+        const name = typeof rawName === "string" && rawName !== "" ? rawName : undefined;
+        const page = figma.createPage();
+        if (name !== undefined) page.name = name;
+        figma.currentPage = page;
+        reply({ ok: true, result: { pageId: page.id, name: page.name } });
+        break;
+      }
+      case "setCurrentPage": {
+        const pageId = typeof msg.params["pageId"] === "string" ? msg.params["pageId"] : "";
+        const found = pageId === "" ? null : await figma.getNodeByIdAsync(pageId);
+        if (found === null || found.type !== "PAGE") {
+          reply({ ok: false, error: { code: "INVALID_PARAMS", message: `Page ${pageId} not found.` } });
+          break;
+        }
+        figma.currentPage = found as PageNode;
+        reply({ ok: true, result: { pageId: found.id } });
+        break;
+      }
+      case "createImage": {
+        const base64 = typeof msg.params["base64"] === "string" ? msg.params["base64"] : "";
+        const x = msg.params["x"];
+        const y = msg.params["y"];
+        const width = msg.params["width"];
+        const height = msg.params["height"];
+        if (
+          base64 === "" ||
+          typeof x !== "number" ||
+          typeof y !== "number" ||
+          typeof width !== "number" ||
+          typeof height !== "number" ||
+          width <= 0 ||
+          height <= 0
+        ) {
+          reply({ ok: false, error: { code: "INVALID_PARAMS", message: "createImage needs base64, x, y, width, height." } });
+          break;
+        }
+        let bytes: Uint8Array;
+        try {
+          bytes = fromBase64(base64);
+        } catch (err) {
+          reply({
+            ok: false,
+            error: { code: "INVALID_PARAMS", message: err instanceof Error ? err.message : "Invalid base64." }
+          });
+          break;
+        }
+        const parentId = msg.params["parentId"];
+        const parent =
+          typeof parentId === "string" && parentId !== ""
+            ? await figma.getNodeByIdAsync(parentId)
+            : figma.currentPage;
+        if (parent === null || !("appendChild" in parent)) {
+          reply({ ok: false, error: { code: "INVALID_PARAMS", message: `Parent ${String(parentId)} cannot hold children.` } });
+          break;
+        }
+        const image = figma.createImage(bytes);
+        const node = figma.createRectangle();
+        (parent as BaseNode & ChildrenMixin).appendChild(node);
+        node.x = x;
+        node.y = y;
+        node.resize(width, height);
+        const rawName = msg.params["name"];
+        if (typeof rawName === "string" && rawName !== "") node.name = rawName;
+        const scaleMode = msg.params["scaleMode"];
+        node.fills = [
+          {
+            type: "IMAGE",
+            imageHash: image.hash,
+            scaleMode:
+              scaleMode === "FIT" || scaleMode === "CROP" || scaleMode === "TILE" ? scaleMode : "FILL"
+          }
+        ];
+        const radius = msg.params["cornerRadius"];
+        if (typeof radius === "number" && radius >= 0) node.cornerRadius = radius;
+        figma.commitUndo();
+        reply({ ok: true, result: { nodeId: node.id, imageHash: image.hash } });
+        break;
+      }
+      case "setImageFill": {
+        const nodeId = typeof msg.params["nodeId"] === "string" ? msg.params["nodeId"] : "";
+        const base64 = typeof msg.params["base64"] === "string" ? msg.params["base64"] : "";
+        const node = nodeId === "" ? null : await figma.getNodeByIdAsync(nodeId);
+        if (node === null || !("fills" in node)) {
+          reply({ ok: false, error: { code: "INVALID_PARAMS", message: `Node ${nodeId} cannot take a fill.` } });
+          break;
+        }
+        let bytes: Uint8Array;
+        try {
+          bytes = fromBase64(base64);
+        } catch (err) {
+          reply({
+            ok: false,
+            error: { code: "INVALID_PARAMS", message: err instanceof Error ? err.message : "Invalid base64." }
+          });
+          break;
+        }
+        const image = figma.createImage(bytes);
+        const scaleMode = msg.params["scaleMode"];
+        (node as Editable).fills = [
+          {
+            type: "IMAGE",
+            imageHash: image.hash,
+            scaleMode:
+              scaleMode === "FIT" || scaleMode === "CROP" || scaleMode === "TILE" ? scaleMode : "FILL"
+          }
+        ];
+        figma.commitUndo();
+        reply({ ok: true, result: { nodeId: node.id, imageHash: image.hash } });
         break;
       }
       case "readNode": {

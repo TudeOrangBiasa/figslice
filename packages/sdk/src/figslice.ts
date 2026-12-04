@@ -8,12 +8,22 @@ import {
   preflightAuditResultSchema,
   preflightFixResultSchema,
   applyEditResultSchema,
+  createImageResultSchema,
+  createPageResultSchema,
+  listPagesResultSchema,
   prunedDesignSpecSchema,
   readNodeResultSchema,
   serializedNodeSchema,
+  setCurrentPageResultSchema,
+  setImageFillResultSchema,
   verifyReportSchema,
   type ApplyEditResult,
+  type CreateImageParams,
+  type CreateImageResult,
+  type CreatePageResult,
   type EditOp,
+  type ImageScaleMode,
+  type ListPagesResult,
   type ReadNodeResult,
   type ErrorCode,
   type PreflightAuditResult,
@@ -47,6 +57,11 @@ export type FigSlice = {
   extractSelection(opts: ExtractOptions): Promise<ExtractResult>;
   applyEdit(ops: EditOp[]): Promise<ApplyEditResult>;
   readNode(nodeId: string, maxNodes?: number): Promise<ReadNodeResult>;
+  listPages(): Promise<ListPagesResult>;
+  createPage(name?: string): Promise<CreatePageResult>;
+  setCurrentPage(pageId: string): Promise<{ pageId: string }>;
+  createImage(opts: CreateImageParams): Promise<CreateImageResult>;
+  setImageFill(nodeId: string, base64: string, scaleMode?: ImageScaleMode): Promise<{ nodeId: string; imageHash: string }>;
   verify(opts: VerifyOptions): Promise<VerifyResult>;
 };
 
@@ -120,6 +135,18 @@ export async function createFigSlice(options: FigSliceOptions = {}): Promise<Fig
     readNode: (nodeId, maxNodes) =>
       call("readNode", maxNodes === undefined ? { nodeId } : { nodeId, maxNodes }, (raw) =>
         readNodeResultSchema.parse(raw)
+      ),
+    listPages: () => call("listPages", {}, (raw) => listPagesResultSchema.parse(raw)),
+    createPage: (name) =>
+      call("createPage", name === undefined ? {} : { name }, (raw) => createPageResultSchema.parse(raw)),
+    setCurrentPage: (pageId) =>
+      call("setCurrentPage", { pageId }, (raw) => setCurrentPageResultSchema.parse(raw)),
+    createImage: (opts) => call("createImage", { ...opts }, (raw) => createImageResultSchema.parse(raw)),
+    setImageFill: (nodeId, base64, scaleMode) =>
+      call(
+        "setImageFill",
+        { nodeId, base64, ...(scaleMode === undefined ? {} : { scaleMode }) },
+        (raw) => setImageFillResultSchema.parse(raw)
       ),
     verify: (opts) => verifyImpl(opts)
   };

@@ -9,7 +9,12 @@ export const rpcMethodSchema = z.enum([
   "extractSelection",
   "exportNodeAsset",
   "applyEdit",
-  "readNode"
+  "readNode",
+  "listPages",
+  "createPage",
+  "setCurrentPage",
+  "createImage",
+  "setImageFill"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -179,6 +184,68 @@ export const applyEditResultSchema = z.object({
 });
 export type ApplyEditResult = z.infer<typeof applyEditResultSchema>;
 
+export const pageInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  current: z.boolean()
+});
+export type PageInfo = z.infer<typeof pageInfoSchema>;
+
+export const listPagesResultSchema = z.object({
+  pages: z.array(pageInfoSchema),
+  currentPageId: z.string().min(1)
+});
+export type ListPagesResult = z.infer<typeof listPagesResultSchema>;
+
+export const createPageParamsSchema = z.object({ name: z.string().min(1).optional() });
+export type CreatePageParams = z.infer<typeof createPageParamsSchema>;
+
+export const createPageResultSchema = z.object({ pageId: z.string().min(1), name: z.string() });
+export type CreatePageResult = z.infer<typeof createPageResultSchema>;
+
+export const setCurrentPageParamsSchema = z.object({ pageId: z.string().min(1) });
+export type SetCurrentPageParams = z.infer<typeof setCurrentPageParamsSchema>;
+
+export const setCurrentPageResultSchema = z.object({ pageId: z.string().min(1) });
+export type SetCurrentPageResult = z.infer<typeof setCurrentPageResultSchema>;
+
+export const imageScaleModeSchema = z.enum(["FILL", "FIT", "CROP", "TILE"]);
+export type ImageScaleMode = z.infer<typeof imageScaleModeSchema>;
+
+const MAX_IMAGE_BASE64 = 8 * 1024 * 1024;
+
+export const createImageParamsSchema = z.object({
+  base64: z.string().min(1).max(MAX_IMAGE_BASE64),
+  parentId: z.string().min(1).optional(),
+  name: z.string().min(1).optional(),
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  scaleMode: imageScaleModeSchema.default("FILL"),
+  cornerRadius: z.number().nonnegative().optional()
+});
+export type CreateImageParams = z.infer<typeof createImageParamsSchema>;
+
+export const createImageResultSchema = z.object({
+  nodeId: z.string().min(1),
+  imageHash: z.string().min(1)
+});
+export type CreateImageResult = z.infer<typeof createImageResultSchema>;
+
+export const setImageFillParamsSchema = z.object({
+  nodeId: z.string().min(1),
+  base64: z.string().min(1).max(MAX_IMAGE_BASE64),
+  scaleMode: imageScaleModeSchema.default("FILL")
+});
+export type SetImageFillParams = z.infer<typeof setImageFillParamsSchema>;
+
+export const setImageFillResultSchema = z.object({
+  nodeId: z.string().min(1),
+  imageHash: z.string().min(1)
+});
+export type SetImageFillResult = z.infer<typeof setImageFillResultSchema>;
+
 function requestVariant<M extends RpcMethod, P extends z.ZodTypeAny>(method: M, params: P) {
   return z.object({ reqId: reqIdSchema, method: z.literal(method), params });
 }
@@ -191,7 +258,12 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("extractSelection", extractSelectionParamsSchema),
   requestVariant("exportNodeAsset", exportNodeAssetParamsSchema),
   requestVariant("applyEdit", applyEditParamsSchema),
-  requestVariant("readNode", readNodeParamsSchema)
+  requestVariant("readNode", readNodeParamsSchema),
+  requestVariant("listPages", z.object({})),
+  requestVariant("createPage", createPageParamsSchema),
+  requestVariant("setCurrentPage", setCurrentPageParamsSchema),
+  requestVariant("createImage", createImageParamsSchema),
+  requestVariant("setImageFill", setImageFillParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

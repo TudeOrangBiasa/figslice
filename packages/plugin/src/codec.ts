@@ -45,6 +45,34 @@ export function utf8ByteLength(text: string): number {
   return bytes;
 }
 
+const B64_VALUES: Int16Array = (() => {
+  const table = new Int16Array(256).fill(-1);
+  for (let i = 0; i < ALPHABET.length; i++) table[ALPHABET.charCodeAt(i)] = i;
+  return table;
+})();
+
+/** Decode standard base64 without relying on `atob` (absent in the plugin sandbox). */
+export function fromBase64(text: string): Uint8Array {
+  const clean = text.replace(/[\r\n\t ]/g, "");
+  if (clean.length === 0) return new Uint8Array();
+  if (clean.length % 4 !== 0) throw new Error("Invalid base64 length.");
+  const padding = clean.endsWith("==") ? 2 : clean.endsWith("=") ? 1 : 0;
+  const out = new Uint8Array((clean.length / 4) * 3 - padding);
+  let offset = 0;
+  for (let i = 0; i < clean.length; i += 4) {
+    const c0 = B64_VALUES[clean.charCodeAt(i)] ?? -1;
+    const c1 = B64_VALUES[clean.charCodeAt(i + 1)] ?? -1;
+    const c2 = clean.charCodeAt(i + 2) === 61 ? 0 : (B64_VALUES[clean.charCodeAt(i + 2)] ?? -1);
+    const c3 = clean.charCodeAt(i + 3) === 61 ? 0 : (B64_VALUES[clean.charCodeAt(i + 3)] ?? -1);
+    if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) throw new Error("Invalid base64 character.");
+    const n = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+    if (offset < out.length) out[offset++] = (n >> 16) & 0xff;
+    if (offset < out.length) out[offset++] = (n >> 8) & 0xff;
+    if (offset < out.length) out[offset++] = n & 0xff;
+  }
+  return out;
+}
+
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
   0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,

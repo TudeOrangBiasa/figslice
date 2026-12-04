@@ -169,7 +169,9 @@ export interface VerifyReport {
 ## 5b. Authoring Surface
 
 Canvas access is native and bidirectional. `readNode` returns a raw serialized
-subtree for any node id. `applyEdit` is one RPC carrying a batch of typed
+subtree for any node id. Page management (`listPages`, `createPage`,
+`setCurrentPage`) and images (`createImage`, `setImageFill`, both taking base64)
+are native RPCs too. `applyEdit` is one RPC carrying a batch of typed
 operations (`create`, `update`, `move`, `resize`, `delete`) applied in one
 Figma undo step. `update` covers name, box, visibility, opacity, fills,
 strokes, stroke weight/alignment, effects (shadows and blurs), text content,

@@ -28,6 +28,11 @@ const INSPECT_SDK = {
     extractSelection: "(opts: { outDir, scale?: 1|2, includeAssets?, tokenTables? }) => { specPath, refPath, assetPaths, root, cssFailures }",
     applyEdit: "(ops: Array<{ op: 'create'|'update'|'move'|'resize'|'delete', ... }>) => { createdIds, updatedIds, deletedIds }  // update covers text/fonts, strokes, effects, auto-layout",
     readNode: "(nodeId: string, maxNodes?: number) => { tree, cssFailures? }  // raw serialized subtree, no pruning",
+    listPages: "() => { pages: [{ id, name, current }], currentPageId }",
+    createPage: "(name?: string) => { pageId, name }  // creates and switches",
+    setCurrentPage: "(pageId: string) => { pageId }",
+    createImage: "(opts: { base64, x, y, width, height, parentId?, name?, scaleMode?, cornerRadius? }) => { nodeId, imageHash }",
+    setImageFill: "(nodeId: string, base64: string, scaleMode?: 'FILL'|'FIT'|'CROP'|'TILE') => { nodeId, imageHash }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
     figwright: {

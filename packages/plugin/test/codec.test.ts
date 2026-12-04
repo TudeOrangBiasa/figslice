@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { sha256Hex, toBase64, utf8ByteLength } from "../src/index.js";
+import { fromBase64, sha256Hex, toBase64, utf8ByteLength } from "../src/index.js";
 
 const SIZES = [0, 1, 2, 3, 54, 55, 56, 57, 63, 64, 65, 127, 128, 4095, 4096, 4097, 10_000];
 
@@ -11,6 +11,20 @@ describe("toBase64", () => {
       const bytes = randomBytes(size);
       expect(toBase64(new Uint8Array(bytes))).toBe(bytes.toString("base64"));
     }
+  });
+});
+
+describe("fromBase64", () => {
+  it("round-trips toBase64 for every remainder class", () => {
+    for (const size of SIZES) {
+      const bytes = randomBytes(size);
+      expect(fromBase64(toBase64(new Uint8Array(bytes)))).toEqual(new Uint8Array(bytes));
+    }
+  });
+
+  it("rejects malformed input", () => {
+    expect(() => fromBase64("abc")).toThrow(/length/);
+    expect(() => fromBase64("!!!!")).toThrow(/character/);
   });
 });
 

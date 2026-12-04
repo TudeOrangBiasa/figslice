@@ -17,7 +17,12 @@ type UiRequest = {
     | "extractSelection"
     | "exportNodeAsset"
     | "applyEdit"
-    | "readNode";
+    | "readNode"
+    | "listPages"
+    | "createPage"
+    | "setCurrentPage"
+    | "createImage"
+    | "setImageFill";
   params: Record<string, unknown>;
 };
 
@@ -127,16 +132,41 @@ function sceneNode(type: string): MockSceneNode {
 }
 
 /** Minimal runtime stand-in for the Figma PluginAPI surface code.ts touches. */
+type MockPage = {
+  id: string;
+  name: string;
+  type: string;
+  appendChild(): void;
+  get selection(): unknown[];
+};
+
+const pages: MockPage[] = [];
+let currentPage: MockPage = {
+  id: "page:0",
+  name: "Pricing",
+  type: "PAGE",
+  get selection(): unknown[] {
+    return selection;
+  },
+  appendChild: (): void => {
+    /* page accepts children */
+  }
+};
+pages.push(currentPage);
+byId.set(currentPage.id, currentPage);
+
 const figmaMock = {
-  root: { name: "Site" },
-  currentPage: {
-    get selection(): unknown[] {
-      return selection;
-    },
-    name: "Pricing",
-    appendChild: (): void => {
-      /* page accepts children */
+  root: {
+    name: "Site",
+    get children(): MockPage[] {
+      return pages;
     }
+  },
+  get currentPage(): MockPage {
+    return currentPage;
+  },
+  set currentPage(page: MockPage) {
+    currentPage = page;
   },
   // documentAccess "dynamic-page" makes the sync lookup throw in Figma.
   getNodeById: (): never => {
@@ -150,6 +180,26 @@ const figmaMock = {
   createRectangle: (): MockSceneNode => sceneNode("RECTANGLE"),
   createEllipse: (): MockSceneNode => sceneNode("ELLIPSE"),
   createText: (): MockSceneNode => sceneNode("TEXT"),
+  createImage: (bytes: Uint8Array): { hash: string; getBytesAsync(): Promise<Uint8Array> } => ({
+    hash: `img:${bytes.length}`,
+    getBytesAsync: async (): Promise<Uint8Array> => bytes
+  }),
+  createPage: (): MockPage => {
+    const page: MockPage = {
+      id: `page:${pages.length}`,
+      name: "Page",
+      type: "PAGE",
+      get selection(): unknown[] {
+        return [];
+      },
+      appendChild: (): void => {
+        /* page accepts children */
+      }
+    };
+    pages.push(page);
+    byId.set(page.id, page);
+    return page;
+  },
   loadFontAsync: async (font: { family: string; style: string }): Promise<void> => {
     fontLoads.push(`${font.family} ${font.style}`);
   },
@@ -346,6 +396,57 @@ describe("code.ts rpc", () => {
     });
     expect(node.effects[0]).toMatchObject({ type: "DROP_SHADOW", radius: 4, spread: 0, blendMode: "NORMAL" });
     expect(fontLoads).toContain("Inter Bold");
+  });
+
+  it("lists, creates, and switches pages", async () => {
+    const listed = rpcResponseSchema.parse(await rpc("listPages", {}));
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) throw new Error("expected ok");
+    const before = listed.result as { pages: Array<{ id: string; current: boolean }>; currentPageId: string };
+    expect(before.currentPageId).toBe("page:0");
+    expect(before.pages.find((p) => p.id === "page:0")?.current).toBe(true);
+
+    const created = rpcResponseSchema.parse(await rpc("createPage", { name: "Author" }));
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error("expected ok");
+    const page = created.result as { pageId: string; name: string };
+    expect(page.name).toBe("Author");
+    expect(currentPage.id).toBe(page.pageId);
+
+    const switched = rpcResponseSchema.parse(await rpc("setCurrentPage", { pageId: "page:0" }));
+    expect(switched.ok).toBe(true);
+    expect(currentPage.id).toBe("page:0");
+
+    const missing = rpcResponseSchema.parse(await rpc("setCurrentPage", { pageId: "page:99" }));
+    expect(missing.ok).toBe(false);
+  });
+
+  it("creates an image layer and replaces a fill from base64", async () => {
+    const bytes = Buffer.from("img");
+    const created = rpcResponseSchema.parse(
+      await rpc("createImage", {
+        base64: bytes.toString("base64"),
+        x: 5,
+        y: 6,
+        width: 40,
+        height: 30,
+        name: "Photo",
+        cornerRadius: 4
+      })
+    );
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error("expected ok");
+    const image = created.result as { nodeId: string; imageHash: string };
+    expect(image.imageHash).toBe("img:3");
+    const node = byId.get(image.nodeId) as MockSceneNode;
+    expect(node).toMatchObject({ name: "Photo", x: 5, y: 6, width: 40, height: 30, cornerRadius: 4 });
+    expect(node.fills).toEqual([{ type: "IMAGE", imageHash: "img:3", scaleMode: "FILL" }]);
+
+    const replaced = rpcResponseSchema.parse(
+      await rpc("setImageFill", { nodeId: image.nodeId, base64: Buffer.from("img2").toString("base64"), scaleMode: "FIT" })
+    );
+    expect(replaced.ok).toBe(true);
+    expect(node.fills).toEqual([{ type: "IMAGE", imageHash: "img:4", scaleMode: "FIT" }]);
   });
 
   it("reads a subtree by id", async () => {
