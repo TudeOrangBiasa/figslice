@@ -2,6 +2,7 @@ import type {
   ApplyEditResult,
   AssetRole,
   EditOp,
+  ManageComponentsParams,
   ManageStylesParams,
   ManageVariablesParams,
   Rgba,
@@ -29,7 +30,8 @@ type UiRequest = {
     | "createImage"
     | "setImageFill"
     | "manageStyles"
-    | "manageVariables";
+    | "manageVariables"
+    | "manageComponents";
   params: Record<string, unknown>;
 };
 
@@ -267,6 +269,15 @@ async function resolveEditable(nodeId: string): Promise<Editable> {
   const found = await figma.getNodeByIdAsync(nodeId);
   if (found === null) throw new Error(`Node ${nodeId} not found.`);
   return found as unknown as Editable;
+}
+
+function pageIdOf(node: BaseNode): string {
+  let current: BaseNode | null | undefined = node;
+  while (current !== null && current !== undefined) {
+    if (current.type === "PAGE") return current.id;
+    current = current.parent;
+  }
+  return figma.currentPage.id;
 }
 
 async function createNode(op: Extract<EditOp, { op: "create" }>): Promise<string> {
@@ -914,6 +925,161 @@ figma.ui.onmessage = async (msg: UiRequest) => {
         else (node as Editable).strokes = next;
         figma.commitUndo();
         reply({ ok: true, result: { nodeId: params.nodeId } });
+        break;
+      }
+      case "manageComponents": {
+        const params = msg.params as unknown as ManageComponentsParams;
+        if (params.action === "list") {
+          await figma.loadAllPagesAsync();
+          const nodes = figma.root.findAllWithCriteria({ types: ["COMPONENT", "COMPONENT_SET"] });
+          const components = nodes
+            .filter((node): node is ComponentNode => node.type === "COMPONENT")
+            .map((node) => ({
+              id: node.id,
+              name: node.name,
+              pageId: pageIdOf(node),
+              ...(node.parent?.type === "COMPONENT_SET" ? { setId: node.parent.id } : {})
+            }));
+          const sets = nodes
+            .filter((node): node is ComponentSetNode => node.type === "COMPONENT_SET")
+            .map((node) => ({
+              id: node.id,
+              name: node.name,
+              pageId: pageIdOf(node),
+              componentIds: node.children.filter((child) => child.type === "COMPONENT").map((child) => child.id)
+            }));
+          reply({ ok: true, result: { components, sets } });
+          break;
+        }
+        if (params.action === "create") {
+          const component = figma.createComponent();
+          if (params.parentId !== undefined) {
+            const parent = await figma.getNodeByIdAsync(params.parentId);
+            if (parent === null || !("appendChild" in parent)) {
+              throw new Error(`Parent ${params.parentId} cannot hold children.`);
+            }
+            (parent as BaseNode & ChildrenMixin).appendChild(component);
+          }
+          component.name = params.name;
+          component.x = params.x;
+          component.y = params.y;
+          component.resize(params.width, params.height);
+          figma.commitUndo();
+          reply({ ok: true, result: { componentId: component.id } });
+          break;
+        }
+        if (params.action === "createFromNode") {
+          const node = await figma.getNodeByIdAsync(params.nodeId);
+          if (node === null || !("type" in node)) throw new Error(`Node ${params.nodeId} not found.`);
+          if (node.type === "INSTANCE") throw new Error("An instance cannot be converted into a component.");
+          const component = figma.createComponentFromNode(node as SceneNode);
+          figma.commitUndo();
+          reply({ ok: true, result: { componentId: component.id } });
+          break;
+        }
+        if (params.action === "createInstance") {
+          const component = await figma.getNodeByIdAsync(params.componentId);
+          if (component === null || component.type !== "COMPONENT") {
+            throw new Error(`Component ${params.componentId} not found.`);
+          }
+          const instance = (component as ComponentNode).createInstance();
+          if (params.parentId !== undefined) {
+            const parent = await figma.getNodeByIdAsync(params.parentId);
+            if (parent === null || !("appendChild" in parent)) {
+              throw new Error(`Parent ${params.parentId} cannot hold children.`);
+            }
+            (parent as BaseNode & ChildrenMixin).appendChild(instance);
+          }
+          if (params.x !== undefined) instance.x = params.x;
+          if (params.y !== undefined) instance.y = params.y;
+          if (params.name !== undefined) instance.name = params.name;
+          figma.commitUndo();
+          reply({ ok: true, result: { instanceId: instance.id } });
+          break;
+        }
+        if (params.action === "swap") {
+          const instance = await figma.getNodeByIdAsync(params.instanceId);
+          const component = await figma.getNodeByIdAsync(params.componentId);
+          if (instance === null || instance.type !== "INSTANCE") {
+            throw new Error(`Instance ${params.instanceId} not found.`);
+          }
+          if (component === null || component.type !== "COMPONENT") {
+            throw new Error(`Component ${params.componentId} not found.`);
+          }
+          (instance as InstanceNode).swapComponent(component as ComponentNode);
+          figma.commitUndo();
+          reply({ ok: true, result: { instanceId: instance.id } });
+          break;
+        }
+        if (params.action === "detach") {
+          const instance = await figma.getNodeByIdAsync(params.instanceId);
+          if (instance === null || instance.type !== "INSTANCE") {
+            throw new Error(`Instance ${params.instanceId} not found.`);
+          }
+          const frame = (instance as InstanceNode).detachInstance();
+          figma.commitUndo();
+          reply({ ok: true, result: { nodeId: frame.id } });
+          break;
+        }
+        if (params.action === "addProperty") {
+          const component = await figma.getNodeByIdAsync(params.componentId);
+          if (component === null || component.type !== "COMPONENT") {
+            throw new Error(`Component ${params.componentId} not found.`);
+          }
+          if (params.type === "VARIANT" && typeof params.defaultValue !== "string") {
+            throw new Error("A VARIANT property needs a string default value.");
+          }
+          const propertyId = (component as ComponentNode).addComponentProperty(
+            params.name,
+            params.type as ComponentPropertyType,
+            params.defaultValue
+          );
+          figma.commitUndo();
+          reply({ ok: true, result: { propertyId } });
+          break;
+        }
+        if (params.action === "setProperties") {
+          const node = await figma.getNodeByIdAsync(params.nodeId);
+          if (node === null || node.type !== "INSTANCE") {
+            throw new Error(`Instance ${params.nodeId} not found.`);
+          }
+          (node as InstanceNode).setProperties(
+            params.properties as Record<string, string | boolean | VariableAlias>
+          );
+          figma.commitUndo();
+          reply({ ok: true, result: { nodeId: node.id } });
+          break;
+        }
+        if (params.action === "update") {
+          const node = await figma.getNodeByIdAsync(params.nodeId);
+          if (node === null) throw new Error(`Node ${params.nodeId} not found.`);
+          if (params.name !== undefined) node.name = params.name;
+          if (params.description !== undefined) {
+            if (!("description" in node)) throw new Error(`Node ${params.nodeId} has no description.`);
+            (node as ComponentNode | ComponentSetNode).description = params.description;
+          }
+          figma.commitUndo();
+          reply({ ok: true, result: { nodeId: node.id } });
+          break;
+        }
+        const components = await Promise.all(
+          params.componentIds.map(async (id) => {
+            const node = await figma.getNodeByIdAsync(id);
+            if (node === null || node.type !== "COMPONENT") throw new Error(`Component ${id} not found.`);
+            return node as ComponentNode;
+          })
+        );
+        const parent =
+          params.parentId === undefined
+            ? components[0]?.parent
+            : await figma.getNodeByIdAsync(params.parentId);
+        if (parent === null || parent === undefined || !("appendChild" in parent)) {
+          throw new Error("combineVariants needs a parent that can hold children.");
+        }
+        const set = figma.combineAsVariants(components, parent as BaseNode & ChildrenMixin);
+        if (params.name !== undefined) set.name = params.name;
+        figma.commitUndo();
+        reply({ ok: true, result: { setId: set.id } });
         break;
       }
       case "readNode": {

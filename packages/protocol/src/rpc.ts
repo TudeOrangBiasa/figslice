@@ -16,7 +16,8 @@ export const rpcMethodSchema = z.enum([
   "createImage",
   "setImageFill",
   "manageStyles",
-  "manageVariables"
+  "manageVariables",
+  "manageComponents"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -387,6 +388,85 @@ export const manageVariablesResultSchema = z.object({
 });
 export type ManageVariablesResult = z.infer<typeof manageVariablesResultSchema>;
 
+export const componentInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  pageId: z.string().min(1),
+  setId: z.string().optional()
+});
+export type ComponentInfo = z.infer<typeof componentInfoSchema>;
+
+export const componentSetInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  pageId: z.string().min(1),
+  componentIds: z.array(z.string().min(1))
+});
+export type ComponentSetInfo = z.infer<typeof componentSetInfoSchema>;
+
+export const componentPropertyTypeSchema = z.enum(["BOOLEAN", "TEXT", "INSTANCE_SWAP", "VARIANT"]);
+export type ComponentPropertyType = z.infer<typeof componentPropertyTypeSchema>;
+
+export const manageComponentsParamsSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("list") }),
+  z.object({
+    action: z.literal("create"),
+    name: z.string().min(1),
+    parentId: z.string().min(1).optional(),
+    x: z.number(),
+    y: z.number(),
+    width: z.number().positive(),
+    height: z.number().positive()
+  }),
+  z.object({ action: z.literal("createFromNode"), nodeId: z.string().min(1) }),
+  z.object({
+    action: z.literal("createInstance"),
+    componentId: z.string().min(1),
+    parentId: z.string().min(1).optional(),
+    x: z.number().optional(),
+    y: z.number().optional(),
+    name: z.string().min(1).optional()
+  }),
+  z.object({ action: z.literal("swap"), instanceId: z.string().min(1), componentId: z.string().min(1) }),
+  z.object({ action: z.literal("detach"), instanceId: z.string().min(1) }),
+  z.object({
+    action: z.literal("addProperty"),
+    componentId: z.string().min(1),
+    name: z.string().min(1),
+    type: componentPropertyTypeSchema,
+    defaultValue: z.union([z.string(), z.boolean()])
+  }),
+  z.object({
+    action: z.literal("setProperties"),
+    nodeId: z.string().min(1),
+    properties: z.record(z.string(), z.union([z.string(), z.boolean(), variableAliasSchema]))
+  }),
+  z.object({
+    action: z.literal("update"),
+    nodeId: z.string().min(1),
+    name: z.string().min(1).optional(),
+    description: z.string().optional()
+  }),
+  z.object({
+    action: z.literal("combineVariants"),
+    componentIds: z.array(z.string().min(1)).min(2),
+    parentId: z.string().min(1).optional(),
+    name: z.string().min(1).optional()
+  })
+]);
+export type ManageComponentsParams = z.infer<typeof manageComponentsParamsSchema>;
+
+export const manageComponentsResultSchema = z.object({
+  components: z.array(componentInfoSchema).optional(),
+  sets: z.array(componentSetInfoSchema).optional(),
+  componentId: z.string().optional(),
+  instanceId: z.string().optional(),
+  nodeId: z.string().optional(),
+  setId: z.string().optional(),
+  propertyId: z.string().optional()
+});
+export type ManageComponentsResult = z.infer<typeof manageComponentsResultSchema>;
+
 function requestVariant<M extends RpcMethod, P extends z.ZodTypeAny>(method: M, params: P) {
   return z.object({ reqId: reqIdSchema, method: z.literal(method), params });
 }
@@ -406,7 +486,8 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("createImage", createImageParamsSchema),
   requestVariant("setImageFill", setImageFillParamsSchema),
   requestVariant("manageStyles", manageStylesParamsSchema),
-  requestVariant("manageVariables", manageVariablesParamsSchema)
+  requestVariant("manageVariables", manageVariablesParamsSchema),
+  requestVariant("manageComponents", manageComponentsParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

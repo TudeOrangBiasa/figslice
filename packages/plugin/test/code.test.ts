@@ -24,7 +24,8 @@ type UiRequest = {
     | "createImage"
     | "setImageFill"
     | "manageStyles"
-    | "manageVariables";
+    | "manageVariables"
+    | "manageComponents";
   params: Record<string, unknown>;
 };
 
@@ -75,12 +76,21 @@ type MockSceneNode = {
   effectStyleId: string;
   textStyleId: string;
   bound: Record<string, string | null>;
+  children: MockSceneNode[];
+  description: string;
+  properties: Record<string, unknown>;
+  swappedTo: string;
   absoluteBoundingBox: { x: number; y: number; width: number; height: number };
   getCSSAsync(): Promise<Record<string, string>>;
   setFillStyleIdAsync(id: string): Promise<void>;
   setTextStyleIdAsync(id: string): Promise<void>;
   setEffectStyleIdAsync(id: string): Promise<void>;
   setBoundVariable(field: string, variable: { id: string } | null): void;
+  createInstance(): MockSceneNode;
+  swapComponent(component: MockSceneNode): void;
+  detachInstance(): MockSceneNode;
+  addComponentProperty(name: string, type: string, defaultValue: unknown): string;
+  setProperties(properties: Record<string, unknown>): void;
   resize(width: number, height: number): void;
   remove(): void;
   appendChild(): void;
@@ -120,6 +130,7 @@ const mockVariables: MockVariable[] = [];
 const mockCollections: MockCollection[] = [];
 let styleSeq = 0;
 let variableSeq = 0;
+let propertySeq = 0;
 
 function makeStyle(type: MockStyle["type"]): MockStyle {
   const style: MockStyle = {
@@ -176,6 +187,10 @@ function sceneNode(type: string): MockSceneNode {
     effectStyleId: "",
     textStyleId: "",
     bound: {},
+    children: [],
+    description: "",
+    properties: {},
+    swappedTo: "",
     absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
     getCSSAsync: async (): Promise<Record<string, string>> => ({}),
     setFillStyleIdAsync(id: string): Promise<void> {
@@ -192,6 +207,23 @@ function sceneNode(type: string): MockSceneNode {
     },
     setBoundVariable(field: string, variable: { id: string } | null): void {
       node.bound[field] = variable === null ? null : variable.id;
+    },
+    createInstance(): MockSceneNode {
+      return sceneNode("INSTANCE");
+    },
+    swapComponent(component: MockSceneNode): void {
+      node.swappedTo = component.id;
+    },
+    detachInstance(): MockSceneNode {
+      return sceneNode("FRAME");
+    },
+    addComponentProperty(name: string, type: string, defaultValue: unknown): string {
+      const propertyId = `${name}#${propertySeq++}`;
+      node.properties[propertyId] = { type, defaultValue };
+      return propertyId;
+    },
+    setProperties(properties: Record<string, unknown>): void {
+      Object.assign(node.properties, properties);
     },
     resize(width: number, height: number): void {
       node.width = width;
@@ -238,7 +270,9 @@ const figmaMock = {
     name: "Site",
     get children(): MockPage[] {
       return pages;
-    }
+    },
+    findAllWithCriteria: ({ types }: { types: string[] }): MockSceneNode[] =>
+      createdNodes.filter((node) => types.includes(node.type))
   },
   get currentPage(): MockPage {
     return currentPage;
@@ -258,6 +292,19 @@ const figmaMock = {
   createRectangle: (): MockSceneNode => sceneNode("RECTANGLE"),
   createEllipse: (): MockSceneNode => sceneNode("ELLIPSE"),
   createText: (): MockSceneNode => sceneNode("TEXT"),
+  loadAllPagesAsync: async (): Promise<void> => {
+    /* every page is already loaded in the mock */
+  },
+  createComponent: (): MockSceneNode => sceneNode("COMPONENT"),
+  createComponentFromNode: (node: MockSceneNode): MockSceneNode => {
+    node.type = "COMPONENT";
+    return node;
+  },
+  combineAsVariants: (nodes: MockSceneNode[]): MockSceneNode => {
+    const set = sceneNode("COMPONENT_SET");
+    set.children = nodes;
+    return set;
+  },
   createImage: (bytes: Uint8Array): { hash: string; getBytesAsync(): Promise<Uint8Array> } => ({
     hash: `img:${bytes.length}`,
     getBytesAsync: async (): Promise<Uint8Array> => bytes
@@ -747,6 +794,128 @@ describe("code.ts rpc", () => {
       expect(result.collections.some((c) => c.id === collectionId)).toBe(true);
       expect(result.variables).toHaveLength(2);
     }
+  });
+
+  it("creates components and instances, swaps, detaches, and lists", async () => {
+    const cardA = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "create", name: "CardA", x: 0, y: 0, width: 100, height: 50 })
+    );
+    const cardB = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "create", name: "CardB", x: 120, y: 0, width: 100, height: 50 })
+    );
+    if (!cardA.ok || !cardB.ok) throw new Error("expected ok");
+    const aId = (cardA.result as { componentId: string }).componentId;
+    const bId = (cardB.result as { componentId: string }).componentId;
+
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", { ops: [{ op: "create", kind: "FRAME", x: 0, y: 0, width: 20, height: 20 }] })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const frameId = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (frameId === undefined) throw new Error("no created id");
+    const converted = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "createFromNode", nodeId: frameId })
+    );
+    expect(converted.ok).toBe(true);
+    if (converted.ok) expect((byId.get(frameId) as MockSceneNode).type).toBe("COMPONENT");
+
+    const instance = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "createInstance", componentId: aId, x: 10, y: 20, name: "CardA instance" })
+    );
+    expect(instance.ok).toBe(true);
+    if (!instance.ok) throw new Error("expected ok");
+    const instanceId = (instance.result as { instanceId: string }).instanceId;
+    const node = byId.get(instanceId) as MockSceneNode;
+    expect(node).toMatchObject({ type: "INSTANCE", x: 10, y: 20, name: "CardA instance" });
+
+    const listed = rpcResponseSchema.parse(await rpc("manageComponents", { action: "list" }));
+    expect(listed.ok).toBe(true);
+    if (listed.ok) {
+      const result = listed.result as { components: Array<{ id: string; pageId: string }>; sets: unknown[] };
+      expect(result.components.map((c) => c.id)).toEqual(expect.arrayContaining([aId, bId, frameId]));
+      expect(result.components.every((c) => c.pageId === "page:0")).toBe(true);
+      expect(result.sets).toEqual([]);
+    }
+
+    const swapped = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "swap", instanceId, componentId: bId })
+    );
+    expect(swapped.ok).toBe(true);
+    expect(node.swappedTo).toBe(bId);
+
+    const detached = rpcResponseSchema.parse(await rpc("manageComponents", { action: "detach", instanceId }));
+    expect(detached.ok).toBe(true);
+    if (detached.ok) expect((detached.result as { nodeId: string }).nodeId).toMatch(/^90:/);
+  });
+
+  it("adds component properties and applies them to an instance", async () => {
+    const component = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "create", name: "Button", x: 0, y: 0, width: 80, height: 32 })
+    );
+    if (!component.ok) throw new Error("expected ok");
+    const componentId = (component.result as { componentId: string }).componentId;
+
+    const property = rpcResponseSchema.parse(
+      await rpc("manageComponents", {
+        action: "addProperty",
+        componentId,
+        name: "Disabled",
+        type: "BOOLEAN",
+        defaultValue: false
+      })
+    );
+    expect(property.ok).toBe(true);
+    if (!property.ok) throw new Error("expected ok");
+    const propertyId = (property.result as { propertyId: string }).propertyId;
+    expect((byId.get(componentId) as MockSceneNode).properties[propertyId]).toEqual({
+      type: "BOOLEAN",
+      defaultValue: false
+    });
+
+    const instance = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "createInstance", componentId })
+    );
+    if (!instance.ok) throw new Error("expected ok");
+    const instanceId = (instance.result as { instanceId: string }).instanceId;
+
+    const applied = rpcResponseSchema.parse(
+      await rpc("manageComponents", {
+        action: "setProperties",
+        nodeId: instanceId,
+        properties: { [propertyId]: true }
+      })
+    );
+    expect(applied.ok).toBe(true);
+    expect((byId.get(instanceId) as MockSceneNode).properties[propertyId]).toBe(true);
+  });
+
+  it("combines components into a variant set", async () => {
+    const one = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "create", name: "Size=Small", x: 0, y: 0, width: 40, height: 40 })
+    );
+    const two = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "create", name: "Size=Large", x: 60, y: 0, width: 60, height: 60 })
+    );
+    if (!one.ok || !two.ok) throw new Error("expected ok");
+    const ids = [
+      (one.result as { componentId: string }).componentId,
+      (two.result as { componentId: string }).componentId
+    ];
+
+    const combined = rpcResponseSchema.parse(
+      await rpc("manageComponents", {
+        action: "combineVariants",
+        componentIds: ids,
+        parentId: "page:0",
+        name: "Card"
+      })
+    );
+    expect(combined.ok).toBe(true);
+    if (!combined.ok) throw new Error("expected ok");
+    const setId = (combined.result as { setId: string }).setId;
+    const set = byId.get(setId) as MockSceneNode;
+    expect(set).toMatchObject({ type: "COMPONENT_SET", name: "Card" });
+    expect(set.children.map((child) => child.id)).toEqual(ids);
   });
 
   it("rejects a tree too large for one frame instead of killing the socket", async () => {

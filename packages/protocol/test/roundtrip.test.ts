@@ -15,6 +15,7 @@ import {
   createImageResultSchema,
   createPageResultSchema,
   listPagesResultSchema,
+  manageComponentsResultSchema,
   manageStylesResultSchema,
   manageVariablesResultSchema,
   prunedDesignSpecSchema,
@@ -162,7 +163,20 @@ describe("rpc schemas", () => {
       },
       { method: "manageVariables", params: { action: "setValue", variableId: "V:1", modeId: "M:1", value: 8 } },
       { method: "manageVariables", params: { action: "bindNode", nodeId: "1:1", field: "itemSpacing", variableId: "V:1" } },
-      { method: "manageVariables", params: { action: "bindPaint", nodeId: "1:1", target: "fills", index: 0, variableId: null } }
+      { method: "manageVariables", params: { action: "bindPaint", nodeId: "1:1", target: "fills", index: 0, variableId: null } },
+      { method: "manageComponents", params: { action: "list" } },
+      { method: "manageComponents", params: { action: "create", name: "Card", x: 0, y: 0, width: 100, height: 50 } },
+      { method: "manageComponents", params: { action: "createFromNode", nodeId: "1:1" } },
+      { method: "manageComponents", params: { action: "createInstance", componentId: "2:1", x: 10, y: 20 } },
+      { method: "manageComponents", params: { action: "swap", instanceId: "3:1", componentId: "2:2" } },
+      { method: "manageComponents", params: { action: "detach", instanceId: "3:1" } },
+      { method: "manageComponents", params: { action: "addProperty", componentId: "2:1", name: "Size", type: "VARIANT", defaultValue: "Small" } },
+      {
+        method: "manageComponents",
+        params: { action: "setProperties", nodeId: "3:1", properties: { "Size#1": "Large", "Disabled#2": true } }
+      },
+      { method: "manageComponents", params: { action: "update", nodeId: "2:1", name: "Card/New", description: "Primary card" } },
+      { method: "manageComponents", params: { action: "combineVariants", componentIds: ["2:1", "2:2"], name: "Card" } }
     ];
     for (const c of cases) {
       expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
@@ -344,6 +358,12 @@ describe("page and image results", () => {
     expect(setImageFillResultSchema.safeParse({ nodeId: "2:1", imageHash: "abc" }).success).toBe(true);
     expect(
       manageStylesResultSchema.safeParse({ styles: [{ id: "S:1", name: "Brand", type: "PAINT" }] }).success
+    ).toBe(true);
+    expect(
+      manageComponentsResultSchema.safeParse({
+        components: [{ id: "2:1", name: "Card", pageId: "0:1", setId: "4:1" }],
+        sets: [{ id: "4:1", name: "Card", pageId: "0:1", componentIds: ["2:1", "2:2"] }]
+      }).success
     ).toBe(true);
     expect(
       manageVariablesResultSchema.safeParse({
