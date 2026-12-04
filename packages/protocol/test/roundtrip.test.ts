@@ -15,12 +15,15 @@ import {
   createImageResultSchema,
   createPageResultSchema,
   listPagesResultSchema,
+  getImageFillResultSchema,
+  manageAnnotationsResultSchema,
   manageComponentsResultSchema,
   manageStylesResultSchema,
   manageVariablesResultSchema,
   prunedDesignSpecSchema,
   readNodeResultSchema,
   rpcRequestSchema,
+  searchNodesResultSchema,
   serializedNodeSchema,
   rpcResponseSchema,
   selectionMetaSchema,
@@ -176,7 +179,18 @@ describe("rpc schemas", () => {
         params: { action: "setProperties", nodeId: "3:1", properties: { "Size#1": "Large", "Disabled#2": true } }
       },
       { method: "manageComponents", params: { action: "update", nodeId: "2:1", name: "Card/New", description: "Primary card" } },
-      { method: "manageComponents", params: { action: "combineVariants", componentIds: ["2:1", "2:2"], name: "Card" } }
+      { method: "manageComponents", params: { action: "combineVariants", componentIds: ["2:1", "2:2"], name: "Card" } },
+      { method: "manageAnnotations", params: { action: "listCategories" } },
+      { method: "manageAnnotations", params: { action: "addCategory", label: "A11y", color: "teal" } },
+      { method: "manageAnnotations", params: { action: "get", nodeId: "1:1" } },
+      {
+        method: "manageAnnotations",
+        params: { action: "set", nodeId: "1:1", annotations: [{ label: "Focus", properties: ["width", "fills"] }] }
+      },
+      { method: "manageAnnotations", params: { action: "clear", nodeId: "1:1" } },
+      { method: "searchNodes", params: { query: "Card", types: ["COMPONENT"], limit: 10 } },
+      { method: "getImageFill", params: { nodeId: "2:1", target: "fills", index: 0 } },
+      { method: "exportNodeAsset", params: { nodeId: "1:1", format: "PDF" } }
     ];
     for (const c of cases) {
       expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
@@ -358,6 +372,24 @@ describe("page and image results", () => {
     expect(setImageFillResultSchema.safeParse({ nodeId: "2:1", imageHash: "abc" }).success).toBe(true);
     expect(
       manageStylesResultSchema.safeParse({ styles: [{ id: "S:1", name: "Brand", type: "PAINT" }] }).success
+    ).toBe(true);
+    expect(
+      manageAnnotationsResultSchema.safeParse({
+        categories: [{ id: "AC:1", label: "A11y", color: "teal" }],
+        annotations: [{ label: "Focus", properties: [{ type: "width" }] }]
+      }).success
+    ).toBe(true);
+    expect(
+      searchNodesResultSchema.safeParse({ nodes: [{ id: "2:1", name: "Card", type: "COMPONENT", pageId: "0:1" }] }).success
+    ).toBe(true);
+    expect(
+      getImageFillResultSchema.safeParse({
+        nodeId: "2:1",
+        imageHash: "img:3",
+        mime: "image/png",
+        base64: "aGVsbG8=",
+        sha256: "a".repeat(64)
+      }).success
     ).toBe(true);
     expect(
       manageComponentsResultSchema.safeParse({

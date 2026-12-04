@@ -2,9 +2,11 @@ import type {
   ApplyEditResult,
   AssetRole,
   EditOp,
+  ManageAnnotationsParams,
   ManageComponentsParams,
   ManageStylesParams,
   ManageVariablesParams,
+  SearchNodesParams,
   Rgba,
   StyleInfo
 } from "@figslice/protocol";
@@ -31,7 +33,10 @@ type UiRequest = {
     | "setImageFill"
     | "manageStyles"
     | "manageVariables"
-    | "manageComponents";
+    | "manageComponents"
+    | "manageAnnotations"
+    | "searchNodes"
+    | "getImageFill";
   params: Record<string, unknown>;
 };
 
@@ -269,6 +274,16 @@ async function resolveEditable(nodeId: string): Promise<Editable> {
   const found = await figma.getNodeByIdAsync(nodeId);
   if (found === null) throw new Error(`Node ${nodeId} not found.`);
   return found as unknown as Editable;
+}
+
+const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+
+function detectImageMime(bytes: Uint8Array): string {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) return "image/jpeg";
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) return "image/gif";
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57 && bytes[9] === 0x45) return "image/webp";
+  return "application/octet-stream";
 }
 
 function pageIdOf(node: BaseNode): string {
@@ -1082,6 +1097,123 @@ figma.ui.onmessage = async (msg: UiRequest) => {
         reply({ ok: true, result: { setId: set.id } });
         break;
       }
+      case "manageAnnotations": {
+        const params = msg.params as unknown as ManageAnnotationsParams;
+        if (params.action === "listCategories") {
+          const categories = await figma.annotations.getAnnotationCategoriesAsync();
+          reply({
+            ok: true,
+            result: {
+              categories: categories.map((category) => ({
+                id: category.id,
+                label: category.label,
+                color: category.color
+              }))
+            }
+          });
+          break;
+        }
+        if (params.action === "addCategory") {
+          const category = await figma.annotations.addAnnotationCategoryAsync({
+            label: params.label,
+            color: params.color
+          });
+          figma.commitUndo();
+          reply({ ok: true, result: { categoryId: category.id } });
+          break;
+        }
+        const node = await figma.getNodeByIdAsync(params.nodeId);
+        if (node === null || !("annotations" in node)) {
+          throw new Error(`Node ${params.nodeId} cannot carry annotations.`);
+        }
+        const target = node as unknown as AnnotationsMixin;
+        if (params.action === "get") {
+          reply({
+            ok: true,
+            result: {
+              annotations: target.annotations.map((annotation) => ({
+                label: annotation.label,
+                labelMarkdown: annotation.labelMarkdown,
+                categoryId: annotation.categoryId,
+                properties: annotation.properties?.map((property) => ({ type: property.type }))
+              }))
+            }
+          });
+          break;
+        }
+        if (params.action === "set") {
+          target.annotations = params.annotations.map((annotation) => ({
+            ...annotation,
+            properties: annotation.properties?.map((type) => ({ type }))
+          }));
+        } else {
+          target.annotations = [];
+        }
+        figma.commitUndo();
+        reply({ ok: true, result: { nodeId: params.nodeId } });
+        break;
+      }
+      case "searchNodes": {
+        const params = msg.params as unknown as SearchNodesParams;
+        let scope: DocumentNode | PageNode;
+        if (params.pageId !== undefined) {
+          const page = await figma.getNodeByIdAsync(params.pageId);
+          if (page === null || page.type !== "PAGE") throw new Error(`Page ${params.pageId} not found.`);
+          scope = page as PageNode;
+        } else {
+          await figma.loadAllPagesAsync();
+          scope = figma.root;
+        }
+        const found =
+          params.types === undefined
+            ? scope.findAllWithCriteria({})
+            : scope.findAllWithCriteria({ types: params.types as NodeType[] });
+        const needle = params.query?.toLowerCase();
+        const nodes = found
+          .filter((node) => needle === undefined || node.name.toLowerCase().includes(needle))
+          .slice(0, params.limit)
+          .map((node) => ({ id: node.id, name: node.name, type: node.type, pageId: pageIdOf(node) }));
+        reply({ ok: true, result: { nodes } });
+        break;
+      }
+      case "getImageFill": {
+        const nodeId = typeof msg.params["nodeId"] === "string" ? msg.params["nodeId"] : "";
+        const node = nodeId === "" ? null : await figma.getNodeByIdAsync(nodeId);
+        if (node === null) throw new Error(`Node ${nodeId} not found.`);
+        const target = msg.params["target"] === "strokes" ? "strokes" : "fills";
+        const indexRaw = msg.params["index"];
+        const index = typeof indexRaw === "number" && Number.isInteger(indexRaw) && indexRaw >= 0 ? indexRaw : 0;
+        const list = target === "fills" ? (node as Editable).fills : (node as Editable).strokes;
+        if (!Array.isArray(list)) throw new Error(`Node ${nodeId} has no ${target}.`);
+        const paint = list[index];
+        if (paint === undefined || paint.type !== "IMAGE") {
+          throw new Error(`Paint ${index} on ${nodeId} is not an image fill.`);
+        }
+        const image = figma.getImageByHash(paint.imageHash);
+        if (image === null) throw new Error(`Image ${paint.imageHash} not found.`);
+        const bytes = await image.getBytesAsync();
+        if (bytes.length > MAX_IMAGE_BYTES) {
+          reply({
+            ok: false,
+            error: {
+              code: "NODE_TOO_LARGE",
+              message: `Image ${paint.imageHash} is too large to transfer (${bytes.length} bytes).`
+            }
+          });
+          break;
+        }
+        reply({
+          ok: true,
+          result: {
+            nodeId,
+            imageHash: paint.imageHash,
+            mime: detectImageMime(bytes),
+            base64: toBase64(bytes),
+            sha256: sha256Hex(bytes)
+          }
+        });
+        break;
+      }
       case "readNode": {
         const nodeId = typeof msg.params["nodeId"] === "string" ? msg.params["nodeId"] : "";
         const found = nodeId === "" ? null : await figma.getNodeByIdAsync(nodeId);
@@ -1107,8 +1239,8 @@ figma.ui.onmessage = async (msg: UiRequest) => {
       case "exportNodeAsset": {
         const nodeId = typeof msg.params["nodeId"] === "string" ? msg.params["nodeId"] : "";
         const format = msg.params["format"];
-        if (format !== "SVG" && format !== "PNG") {
-          reply({ ok: false, error: { code: "INVALID_PARAMS", message: "format must be SVG or PNG." } });
+        if (format !== "SVG" && format !== "PNG" && format !== "PDF") {
+          reply({ ok: false, error: { code: "INVALID_PARAMS", message: "format must be SVG, PNG, or PDF." } });
           break;
         }
         const found = nodeId === "" ? null : await figma.getNodeByIdAsync(nodeId);
@@ -1123,11 +1255,13 @@ figma.ui.onmessage = async (msg: UiRequest) => {
           const bytes =
             format === "PNG"
               ? await found.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } })
-              : await found.exportAsync({ format: "SVG" });
+              : format === "PDF"
+                ? await found.exportAsync({ format: "PDF" })
+                : await found.exportAsync({ format: "SVG" });
           asset = {
             bytes,
             sha256: sha256Hex(bytes),
-            mime: format === "SVG" ? "image/svg+xml" : "image/png"
+            mime: format === "SVG" ? "image/svg+xml" : format === "PDF" ? "application/pdf" : "image/png"
           };
           cacheAsset(key, asset);
         }

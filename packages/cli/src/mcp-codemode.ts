@@ -36,6 +36,10 @@ const INSPECT_SDK = {
     manageStyles: "(params: { action: 'list'|'create'|'apply'|'delete', ... }) => { styles?, styleId?, nodeId? }",
     manageVariables: "(params: { action: 'list'|'createCollection'|'createVariable'|'setValue'|'bindNode'|'bindPaint', ... }) => { collections?, variables?, ... }",
     manageComponents: "(params: { action: 'list'|'create'|'createFromNode'|'createInstance'|'swap'|'detach'|'addProperty'|'setProperties'|'update'|'combineVariants', ... }) => { components?, sets?, componentId?, instanceId?, ... }",
+    manageAnnotations: "(params: { action: 'listCategories'|'addCategory'|'get'|'set'|'clear', ... }) => { categories?, annotations?, ... }",
+    searchNodes: "(params: { query?, types?, pageId?, limit? }) => { nodes: [{ id, name, type, pageId }] }",
+    getImageFill: "(nodeId, target?: 'fills'|'strokes', index?: number) => { imageHash, mime, bytes, sha256 }  // original bytes",
+    exportNode: "(nodeId, format: 'SVG'|'PNG'|'PDF', scale?: 1|2) => { bytes, mime, sha256 }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
     figwright: {

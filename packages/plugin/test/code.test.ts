@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   applyEditResultSchema,
@@ -25,7 +26,10 @@ type UiRequest = {
     | "setImageFill"
     | "manageStyles"
     | "manageVariables"
-    | "manageComponents";
+    | "manageComponents"
+    | "manageAnnotations"
+    | "searchNodes"
+    | "getImageFill";
   params: Record<string, unknown>;
 };
 
@@ -80,6 +84,7 @@ type MockSceneNode = {
   description: string;
   properties: Record<string, unknown>;
   swappedTo: string;
+  annotations: Array<Record<string, unknown>>;
   absoluteBoundingBox: { x: number; y: number; width: number; height: number };
   getCSSAsync(): Promise<Record<string, string>>;
   setFillStyleIdAsync(id: string): Promise<void>;
@@ -125,6 +130,9 @@ type MockCollection = {
   defaultModeId: string;
 };
 
+const images = new Map<string, Uint8Array>();
+const mockAnnotationCategories: Array<{ id: string; label: string; color: string }> = [];
+let annotationSeq = 0;
 const mockStyles: MockStyle[] = [];
 const mockVariables: MockVariable[] = [];
 const mockCollections: MockCollection[] = [];
@@ -191,6 +199,7 @@ function sceneNode(type: string): MockSceneNode {
     description: "",
     properties: {},
     swappedTo: "",
+    annotations: [],
     absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
     getCSSAsync: async (): Promise<Record<string, string>> => ({}),
     setFillStyleIdAsync(id: string): Promise<void> {
@@ -248,9 +257,14 @@ type MockPage = {
   type: string;
   appendChild(): void;
   get selection(): unknown[];
+  findAllWithCriteria(criteria: { types?: string[] }): MockSceneNode[];
 };
 
 const pages: MockPage[] = [];
+function mockFindAll(criteria: { types?: string[] }): MockSceneNode[] {
+  return createdNodes.filter((node) => criteria.types === undefined || criteria.types.includes(node.type));
+}
+
 let currentPage: MockPage = {
   id: "page:0",
   name: "Pricing",
@@ -260,7 +274,8 @@ let currentPage: MockPage = {
   },
   appendChild: (): void => {
     /* page accepts children */
-  }
+  },
+  findAllWithCriteria: mockFindAll
 };
 pages.push(currentPage);
 byId.set(currentPage.id, currentPage);
@@ -305,10 +320,27 @@ const figmaMock = {
     set.children = nodes;
     return set;
   },
-  createImage: (bytes: Uint8Array): { hash: string; getBytesAsync(): Promise<Uint8Array> } => ({
-    hash: `img:${bytes.length}`,
-    getBytesAsync: async (): Promise<Uint8Array> => bytes
-  }),
+  createImage: (bytes: Uint8Array): { hash: string; getBytesAsync(): Promise<Uint8Array> } => {
+    const hash = `img:${bytes.length}`;
+    images.set(hash, bytes);
+    return { hash, getBytesAsync: async (): Promise<Uint8Array> => bytes };
+  },
+  getImageByHash: (hash: string): { getBytesAsync(): Promise<Uint8Array> } | null => {
+    const bytes = images.get(hash);
+    return bytes === undefined ? null : { getBytesAsync: async (): Promise<Uint8Array> => bytes };
+  },
+  annotations: {
+    getAnnotationCategoriesAsync: async (): Promise<Array<{ id: string; label: string; color: string }>> =>
+      mockAnnotationCategories,
+    addAnnotationCategoryAsync: async (input: {
+      label: string;
+      color: string;
+    }): Promise<{ id: string; label: string; color: string }> => {
+      const category = { id: `AC:${annotationSeq++}`, label: input.label, color: input.color };
+      mockAnnotationCategories.push(category);
+      return category;
+    }
+  },
   createPaintStyle: (): MockStyle => makeStyle("PAINT"),
   createTextStyle: (): MockStyle => makeStyle("TEXT"),
   createEffectStyle: (): MockStyle => makeStyle("EFFECT"),
@@ -367,7 +399,8 @@ const figmaMock = {
       },
       appendChild: (): void => {
         /* page accepts children */
-      }
+      },
+      findAllWithCriteria: mockFindAll
     };
     pages.push(page);
     byId.set(page.id, page);
@@ -916,6 +949,109 @@ describe("code.ts rpc", () => {
     const set = byId.get(setId) as MockSceneNode;
     expect(set).toMatchObject({ type: "COMPONENT_SET", name: "Card" });
     expect(set.children.map((child) => child.id)).toEqual(ids);
+  });
+
+  it("stores and reads annotations and their categories", async () => {
+    const category = rpcResponseSchema.parse(
+      await rpc("manageAnnotations", { action: "addCategory", label: "A11y", color: "teal" })
+    );
+    expect(category.ok).toBe(true);
+    if (!category.ok) throw new Error("expected ok");
+    const categoryId = (category.result as { categoryId: string }).categoryId;
+
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", { ops: [{ op: "create", kind: "RECTANGLE", x: 0, y: 0, width: 10, height: 10 }] })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const nodeId = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (nodeId === undefined) throw new Error("no created id");
+    const node = byId.get(nodeId) as MockSceneNode;
+
+    const set = rpcResponseSchema.parse(
+      await rpc("manageAnnotations", {
+        action: "set",
+        nodeId,
+        annotations: [{ label: "Focus", categoryId, properties: ["width"] }]
+      })
+    );
+    expect(set.ok).toBe(true);
+    expect(node.annotations[0]).toMatchObject({
+      label: "Focus",
+      categoryId,
+      properties: [{ type: "width" }]
+    });
+
+    const got = rpcResponseSchema.parse(await rpc("manageAnnotations", { action: "get", nodeId }));
+    expect(got.ok).toBe(true);
+    if (got.ok) {
+      const annotations = (got.result as { annotations: Array<{ label: string }> }).annotations;
+      expect(annotations[0]?.label).toBe("Focus");
+    }
+
+    const cleared = rpcResponseSchema.parse(await rpc("manageAnnotations", { action: "clear", nodeId }));
+    expect(cleared.ok).toBe(true);
+    expect(node.annotations).toEqual([]);
+
+    const listed = rpcResponseSchema.parse(await rpc("manageAnnotations", { action: "listCategories" }));
+    if (listed.ok) {
+      const categories = (listed.result as { categories: Array<{ id: string }> }).categories;
+      expect(categories.some((c) => c.id === categoryId)).toBe(true);
+    }
+  });
+
+  it("searches nodes by name and type", async () => {
+    const created = rpcResponseSchema.parse(
+      await rpc("manageComponents", { action: "create", name: "SearchCard", x: 0, y: 0, width: 10, height: 10 })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const componentId = (created.result as { componentId: string }).componentId;
+
+    const byName = rpcResponseSchema.parse(
+      await rpc("searchNodes", { query: "searchcard", types: ["COMPONENT"] })
+    );
+    expect(byName.ok).toBe(true);
+    if (byName.ok) {
+      const nodes = (byName.result as { nodes: Array<{ id: string }> }).nodes;
+      expect(nodes.map((n) => n.id)).toContain(componentId);
+    }
+
+    const byPage = rpcResponseSchema.parse(
+      await rpc("searchNodes", { query: "SearchCard", pageId: "page:0", limit: 5 })
+    );
+    expect(byPage.ok).toBe(true);
+    if (byPage.ok) {
+      const nodes = (byPage.result as { nodes: Array<{ id: string }> }).nodes;
+      expect(nodes.some((n) => n.id === componentId)).toBe(true);
+    }
+  });
+
+  it("returns original image fill bytes with a detected mime and checksum", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+    const created = rpcResponseSchema.parse(
+      await rpc("createImage", { base64: png.toString("base64"), x: 0, y: 0, width: 10, height: 10 })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const nodeId = (created.result as { nodeId: string }).nodeId;
+
+    const fill = rpcResponseSchema.parse(await rpc("getImageFill", { nodeId, target: "fills", index: 0 }));
+    expect(fill.ok).toBe(true);
+    if (!fill.ok) throw new Error("expected ok");
+    const result = fill.result as { mime: string; base64: string; sha256: string };
+    expect(result.mime).toBe("image/png");
+    const bytes = Buffer.from(result.base64, "base64");
+    expect(bytes).toEqual(png);
+    expect(result.sha256).toBe(createHash("sha256").update(png).digest("hex"));
+  });
+
+  it("exports a node as PDF", async () => {
+    const node = frame("50:1", "Doc");
+    byId.set("50:1", node);
+    selection = [node];
+    const exported = rpcResponseSchema.parse(
+      await rpc("exportNodeAsset", { nodeId: "50:1", format: "PDF" })
+    );
+    expect(exported.ok).toBe(true);
+    if (exported.ok) expect((exported.result as { mime: string }).mime).toBe("application/pdf");
   });
 
   it("rejects a tree too large for one frame instead of killing the socket", async () => {

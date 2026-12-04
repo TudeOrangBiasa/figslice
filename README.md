@@ -80,7 +80,9 @@ fonts, strokes, shadows and blurs, auto-layout, page management
 (`listPages`, `createPage`, `setCurrentPage`), and image layers or fills
 (`createImage`, `setImageFill`), local styles (`manageStyles`), local
 variables with node and paint binding (`manageVariables`), and components,
-instances, properties, and variant sets (`manageComponents`). A second, optional path
+instances, properties, and variant sets (`manageComponents`), Dev Mode
+annotations (`manageAnnotations`), node search (`searchNodes`), original image
+fills (`getImageFill`), and `exportNode` for SVG, PNG, or PDF. A second, optional path
 proxies Figwright's catalog: The full Figwright catalog is proxied through Code-Mode:
 `figslice figwright tools --json` lists it, `figslice figwright call <tool>
 --args '<json>' --json` runs one, and `run_script` exposes the same proxy as a

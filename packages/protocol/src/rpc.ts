@@ -17,7 +17,10 @@ export const rpcMethodSchema = z.enum([
   "setImageFill",
   "manageStyles",
   "manageVariables",
-  "manageComponents"
+  "manageComponents",
+  "manageAnnotations",
+  "searchNodes",
+  "getImageFill"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -37,7 +40,7 @@ export const extractSelectionParamsSchema = z.object({
 });
 const exportNodeAssetParamsSchema = z.object({
   nodeId: z.string().min(1),
-  format: z.enum(["SVG", "PNG"]),
+  format: z.enum(["SVG", "PNG", "PDF"]),
   scale: scaleSchema.optional(),
   // Byte range for chunked transfer; omit for the first chunk.
   offset: z.number().int().nonnegative().optional(),
@@ -467,6 +470,128 @@ export const manageComponentsResultSchema = z.object({
 });
 export type ManageComponentsResult = z.infer<typeof manageComponentsResultSchema>;
 
+export const annotationColorSchema = z.enum([
+  "yellow",
+  "orange",
+  "red",
+  "pink",
+  "violet",
+  "blue",
+  "teal",
+  "green"
+]);
+export type AnnotationColor = z.infer<typeof annotationColorSchema>;
+
+export const annotationPropertyTypeSchema = z.enum([
+  "width",
+  "height",
+  "maxWidth",
+  "minWidth",
+  "maxHeight",
+  "minHeight",
+  "fills",
+  "strokes",
+  "effects",
+  "strokeWeight",
+  "cornerRadius",
+  "textStyleId",
+  "textAlignHorizontal",
+  "fontFamily",
+  "fontStyle",
+  "fontSize",
+  "fontWeight",
+  "lineHeight",
+  "letterSpacing",
+  "itemSpacing",
+  "padding",
+  "layoutMode",
+  "alignItems",
+  "opacity",
+  "mainComponent",
+  "gridRowGap",
+  "gridColumnGap",
+  "gridRowCount",
+  "gridColumnCount",
+  "gridRowAnchorIndex",
+  "gridColumnAnchorIndex",
+  "gridRowSpan",
+  "gridColumnSpan"
+]);
+export type AnnotationPropertyType = z.infer<typeof annotationPropertyTypeSchema>;
+
+export const annotationInputSchema = z.object({
+  label: z.string().optional(),
+  labelMarkdown: z.string().optional(),
+  categoryId: z.string().min(1).optional(),
+  properties: z.array(annotationPropertyTypeSchema).optional()
+});
+export type AnnotationInput = z.infer<typeof annotationInputSchema>;
+
+export const annotationSchema = z.object({
+  label: z.string().optional(),
+  labelMarkdown: z.string().optional(),
+  categoryId: z.string().min(1).optional(),
+  properties: z.array(z.object({ type: z.string() })).optional()
+});
+export type AnnotationInfo = z.infer<typeof annotationSchema>;
+
+export const annotationCategoryInfoSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+  color: annotationColorSchema
+});
+export type AnnotationCategoryInfo = z.infer<typeof annotationCategoryInfoSchema>;
+
+export const manageAnnotationsParamsSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("listCategories") }),
+  z.object({ action: z.literal("addCategory"), label: z.string().min(1), color: annotationColorSchema }),
+  z.object({ action: z.literal("get"), nodeId: z.string().min(1) }),
+  z.object({ action: z.literal("set"), nodeId: z.string().min(1), annotations: z.array(annotationInputSchema).max(50) }),
+  z.object({ action: z.literal("clear"), nodeId: z.string().min(1) })
+]);
+export type ManageAnnotationsParams = z.infer<typeof manageAnnotationsParamsSchema>;
+
+export const manageAnnotationsResultSchema = z.object({
+  categories: z.array(annotationCategoryInfoSchema).optional(),
+  annotations: z.array(annotationSchema).optional(),
+  categoryId: z.string().optional(),
+  nodeId: z.string().optional()
+});
+export type ManageAnnotationsResult = z.infer<typeof manageAnnotationsResultSchema>;
+
+export const searchNodesParamsSchema = z.object({
+  query: z.string().optional(),
+  types: z.array(z.string().min(1)).max(40).optional(),
+  pageId: z.string().min(1).optional(),
+  limit: z.number().int().positive().max(500).default(100)
+});
+export type SearchNodesParams = z.infer<typeof searchNodesParamsSchema>;
+
+export const searchNodeInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  type: z.string().min(1),
+  pageId: z.string().min(1)
+});
+export const searchNodesResultSchema = z.object({ nodes: z.array(searchNodeInfoSchema) });
+export type SearchNodesResult = z.infer<typeof searchNodesResultSchema>;
+
+export const getImageFillParamsSchema = z.object({
+  nodeId: z.string().min(1),
+  target: z.enum(["fills", "strokes"]).default("fills"),
+  index: z.number().int().nonnegative().default(0)
+});
+export type GetImageFillParams = z.infer<typeof getImageFillParamsSchema>;
+
+export const getImageFillResultSchema = z.object({
+  nodeId: z.string().min(1),
+  imageHash: z.string().min(1),
+  mime: z.string().min(1),
+  base64: z.string().min(1),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/)
+});
+export type GetImageFillResult = z.infer<typeof getImageFillResultSchema>;
+
 function requestVariant<M extends RpcMethod, P extends z.ZodTypeAny>(method: M, params: P) {
   return z.object({ reqId: reqIdSchema, method: z.literal(method), params });
 }
@@ -487,7 +612,10 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("setImageFill", setImageFillParamsSchema),
   requestVariant("manageStyles", manageStylesParamsSchema),
   requestVariant("manageVariables", manageVariablesParamsSchema),
-  requestVariant("manageComponents", manageComponentsParamsSchema)
+  requestVariant("manageComponents", manageComponentsParamsSchema),
+  requestVariant("manageAnnotations", manageAnnotationsParamsSchema),
+  requestVariant("searchNodes", searchNodesParamsSchema),
+  requestVariant("getImageFill", getImageFillParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

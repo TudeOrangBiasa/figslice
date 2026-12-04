@@ -175,7 +175,10 @@ are native RPCs too. `manageStyles` covers local paint, text, and effect styles
 plus applying them, and `manageVariables` covers local collections, variables,
 values per mode, node-field binding, and paint-color binding.
 `manageComponents` covers local component creation, conversion, instances,
-swap/detach, component properties, and variant sets. `applyEdit` is one RPC carrying a batch of typed
+swap/detach, component properties, and variant sets. `manageAnnotations` reads
+and writes Dev Mode annotations, `searchNodes` scans by name and type, and
+`getImageFill` returns the original bytes of an image fill. Export supports
+SVG, PNG, and PDF, chunked. `applyEdit` is one RPC carrying a batch of typed
 operations (`create`, `update`, `move`, `resize`, `delete`) applied in one
 Figma undo step. `update` covers name, box, visibility, opacity, fills,
 strokes, stroke weight/alignment, effects (shadows and blurs), text content,

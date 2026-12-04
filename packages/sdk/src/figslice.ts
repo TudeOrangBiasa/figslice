@@ -11,11 +11,14 @@ import {
   createImageResultSchema,
   createPageResultSchema,
   listPagesResultSchema,
+  getImageFillResultSchema,
+  manageAnnotationsResultSchema,
   manageComponentsResultSchema,
   manageStylesResultSchema,
   manageVariablesResultSchema,
   prunedDesignSpecSchema,
   readNodeResultSchema,
+  searchNodesResultSchema,
   serializedNodeSchema,
   setCurrentPageResultSchema,
   setImageFillResultSchema,
@@ -27,6 +30,8 @@ import {
   type EditOp,
   type ImageScaleMode,
   type ListPagesResult,
+  type ManageAnnotationsParams,
+  type ManageAnnotationsResult,
   type ManageComponentsParams,
   type ManageComponentsResult,
   type ManageStylesParams,
@@ -34,6 +39,8 @@ import {
   type ManageVariablesParams,
   type ManageVariablesResult,
   type ReadNodeResult,
+  type SearchNodesParams,
+  type SearchNodesResult,
   type ErrorCode,
   type PreflightAuditResult,
   type PreflightFixResult,
@@ -73,6 +80,10 @@ export type FigSlice = {
   manageStyles(params: ManageStylesParams): Promise<ManageStylesResult>;
   manageVariables(params: ManageVariablesParams): Promise<ManageVariablesResult>;
   manageComponents(params: ManageComponentsParams): Promise<ManageComponentsResult>;
+  manageAnnotations(params: ManageAnnotationsParams): Promise<ManageAnnotationsResult>;
+  searchNodes(params: SearchNodesParams): Promise<SearchNodesResult>;
+  getImageFill(nodeId: string, target?: "fills" | "strokes", index?: number): Promise<{ imageHash: string; mime: string; bytes: Buffer; sha256: string }>;
+  exportNode(nodeId: string, format: "SVG" | "PNG" | "PDF", scale?: 1 | 2): Promise<{ bytes: Buffer; mime: string; sha256: string }>;
   setImageFill(nodeId: string, base64: string, scaleMode?: ImageScaleMode): Promise<{ nodeId: string; imageHash: string }>;
   verify(opts: VerifyOptions): Promise<VerifyResult>;
 };
@@ -93,7 +104,7 @@ function assertChecksum(label: string, bytes: Buffer, expected: string): void {
 async function fetchAssetBytes(
   client: BridgeClient,
   nodeId: string,
-  format: "SVG" | "PNG",
+  format: "SVG" | "PNG" | "PDF",
   scale?: 1 | 2
 ): Promise<{ bytes: Buffer; sha256: string; mime: string }> {
   const chunks: Buffer[] = [];
@@ -159,6 +170,24 @@ export async function createFigSlice(options: FigSliceOptions = {}): Promise<Fig
       call("manageVariables", { ...params }, (raw) => manageVariablesResultSchema.parse(raw)),
     manageComponents: (params) =>
       call("manageComponents", { ...params }, (raw) => manageComponentsResultSchema.parse(raw)),
+    manageAnnotations: (params) =>
+      call("manageAnnotations", { ...params }, (raw) => manageAnnotationsResultSchema.parse(raw)),
+    searchNodes: (params) => call("searchNodes", { ...params }, (raw) => searchNodesResultSchema.parse(raw)),
+    getImageFill: async (nodeId, target, index) => {
+      const raw = await client.call("getImageFill", {
+        nodeId,
+        ...(target === undefined ? {} : { target }),
+        ...(index === undefined ? {} : { index })
+      });
+      const parsed = getImageFillResultSchema.parse(raw);
+      const bytes = Buffer.from(parsed.base64, "base64");
+      assertChecksum("image fill", bytes, parsed.sha256);
+      return { imageHash: parsed.imageHash, mime: parsed.mime, bytes, sha256: parsed.sha256 };
+    },
+    exportNode: async (nodeId, format, scale) => {
+      const asset = await fetchAssetBytes(client, nodeId, format, scale);
+      return { bytes: asset.bytes, mime: asset.mime, sha256: asset.sha256 };
+    },
     setImageFill: (nodeId, base64, scaleMode) =>
       call(
         "setImageFill",
