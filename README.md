@@ -78,7 +78,8 @@ Slicing is read-only. Native canvas access lives on `@figslice/sdk`:
 update, move, resize, and delete in one undo step. `update` covers text and
 fonts, strokes, shadows and blurs, auto-layout, page management
 (`listPages`, `createPage`, `setCurrentPage`), and image layers or fills
-(`createImage`, `setImageFill`). A second, optional path
+(`createImage`, `setImageFill`), local styles (`manageStyles`), and local
+variables with node and paint binding (`manageVariables`). A second, optional path
 proxies Figwright's catalog: The full Figwright catalog is proxied through Code-Mode:
 `figslice figwright tools --json` lists it, `figslice figwright call <tool>
 --args '<json>' --json` runs one, and `run_script` exposes the same proxy as a

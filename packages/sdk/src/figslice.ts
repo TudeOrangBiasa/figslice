@@ -11,6 +11,8 @@ import {
   createImageResultSchema,
   createPageResultSchema,
   listPagesResultSchema,
+  manageStylesResultSchema,
+  manageVariablesResultSchema,
   prunedDesignSpecSchema,
   readNodeResultSchema,
   serializedNodeSchema,
@@ -24,6 +26,10 @@ import {
   type EditOp,
   type ImageScaleMode,
   type ListPagesResult,
+  type ManageStylesParams,
+  type ManageStylesResult,
+  type ManageVariablesParams,
+  type ManageVariablesResult,
   type ReadNodeResult,
   type ErrorCode,
   type PreflightAuditResult,
@@ -61,6 +67,8 @@ export type FigSlice = {
   createPage(name?: string): Promise<CreatePageResult>;
   setCurrentPage(pageId: string): Promise<{ pageId: string }>;
   createImage(opts: CreateImageParams): Promise<CreateImageResult>;
+  manageStyles(params: ManageStylesParams): Promise<ManageStylesResult>;
+  manageVariables(params: ManageVariablesParams): Promise<ManageVariablesResult>;
   setImageFill(nodeId: string, base64: string, scaleMode?: ImageScaleMode): Promise<{ nodeId: string; imageHash: string }>;
   verify(opts: VerifyOptions): Promise<VerifyResult>;
 };
@@ -142,6 +150,9 @@ export async function createFigSlice(options: FigSliceOptions = {}): Promise<Fig
     setCurrentPage: (pageId) =>
       call("setCurrentPage", { pageId }, (raw) => setCurrentPageResultSchema.parse(raw)),
     createImage: (opts) => call("createImage", { ...opts }, (raw) => createImageResultSchema.parse(raw)),
+    manageStyles: (params) => call("manageStyles", { ...params }, (raw) => manageStylesResultSchema.parse(raw)),
+    manageVariables: (params) =>
+      call("manageVariables", { ...params }, (raw) => manageVariablesResultSchema.parse(raw)),
     setImageFill: (nodeId, base64, scaleMode) =>
       call(
         "setImageFill",

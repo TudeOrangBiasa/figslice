@@ -1,4 +1,12 @@
-import type { ApplyEditResult, AssetRole, EditOp, Rgba } from "@figslice/protocol";
+import type {
+  ApplyEditResult,
+  AssetRole,
+  EditOp,
+  ManageStylesParams,
+  ManageVariablesParams,
+  Rgba,
+  StyleInfo
+} from "@figslice/protocol";
 import { isIconContainer, isIconNodeType } from "@figslice/protocol/icons";
 import { fromBase64, sha256Hex, toBase64, utf8ByteLength } from "./codec.js";
 import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
@@ -19,7 +27,9 @@ type UiRequest = {
     | "createPage"
     | "setCurrentPage"
     | "createImage"
-    | "setImageFill";
+    | "setImageFill"
+    | "manageStyles"
+    | "manageVariables";
   params: Record<string, unknown>;
 };
 
@@ -743,6 +753,167 @@ figma.ui.onmessage = async (msg: UiRequest) => {
         ];
         figma.commitUndo();
         reply({ ok: true, result: { nodeId: node.id, imageHash: image.hash } });
+        break;
+      }
+      case "manageStyles": {
+        const params = msg.params as unknown as ManageStylesParams;
+        if (params.action === "list") {
+          const [paint, text, effect] = await Promise.all([
+            figma.getLocalPaintStylesAsync(),
+            figma.getLocalTextStylesAsync(),
+            figma.getLocalEffectStylesAsync()
+          ]);
+          const styles: StyleInfo[] = [...paint, ...text, ...effect].map((style) => ({
+            id: style.id,
+            name: style.name,
+            type: style.type as StyleInfo["type"]
+          }));
+          reply({ ok: true, result: { styles } });
+          break;
+        }
+        if (params.action === "create") {
+          let styleId: string;
+          if (params.type === "PAINT") {
+            if (params.paint === undefined) throw new Error("paint payload is required for a PAINT style.");
+            const style = figma.createPaintStyle();
+            style.name = params.name;
+            style.paints = toFigmaPaints(params.paint.paints);
+            styleId = style.id;
+          } else if (params.type === "TEXT") {
+            if (params.text === undefined) throw new Error("text payload is required for a TEXT style.");
+            const style = figma.createTextStyle();
+            style.name = params.name;
+            await figma.loadFontAsync(params.text.fontName);
+            style.fontName = params.text.fontName;
+            style.fontSize = params.text.fontSize;
+            if (params.text.lineHeight !== undefined) style.lineHeight = params.text.lineHeight as LineHeight;
+            if (params.text.letterSpacing !== undefined) {
+              style.letterSpacing = params.text.letterSpacing as LetterSpacing;
+            }
+            styleId = style.id;
+          } else {
+            if (params.effect === undefined) throw new Error("effect payload is required for an EFFECT style.");
+            const style = figma.createEffectStyle();
+            style.name = params.name;
+            style.effects = toFigmaEffects(params.effect.effects);
+            styleId = style.id;
+          }
+          figma.commitUndo();
+          reply({ ok: true, result: { styleId } });
+          break;
+        }
+        if (params.action === "apply") {
+          const node = await figma.getNodeByIdAsync(params.nodeId);
+          if (node === null) throw new Error(`Node ${params.nodeId} not found.`);
+          const styleId = params.styleId ?? "";
+          if (params.type === "PAINT" && "setFillStyleIdAsync" in node) {
+            await (node as unknown as { setFillStyleIdAsync(id: string): Promise<void> }).setFillStyleIdAsync(styleId);
+          } else if (params.type === "TEXT" && "setTextStyleIdAsync" in node) {
+            await (node as unknown as { setTextStyleIdAsync(id: string): Promise<void> }).setTextStyleIdAsync(styleId);
+          } else if (params.type === "EFFECT" && "setEffectStyleIdAsync" in node) {
+            await (node as unknown as { setEffectStyleIdAsync(id: string): Promise<void> }).setEffectStyleIdAsync(styleId);
+          } else {
+            throw new Error(`Node ${params.nodeId} cannot take a ${params.type} style.`);
+          }
+          figma.commitUndo();
+          reply({ ok: true, result: { nodeId: params.nodeId } });
+          break;
+        }
+        const style = await figma.getStyleByIdAsync(params.styleId);
+        style?.remove();
+        figma.commitUndo();
+        reply({ ok: true, result: { styleId: params.styleId } });
+        break;
+      }
+      case "manageVariables": {
+        const params = msg.params as unknown as ManageVariablesParams;
+        if (params.action === "list") {
+          const [collections, variables] = await Promise.all([
+            figma.variables.getLocalVariableCollectionsAsync(),
+            figma.variables.getLocalVariablesAsync()
+          ]);
+          reply({
+            ok: true,
+            result: {
+              collections: collections.map((collection) => ({
+                id: collection.id,
+                name: collection.name,
+                modes: collection.modes.map((mode) => ({ modeId: mode.modeId, name: mode.name })),
+                defaultModeId: collection.defaultModeId
+              })),
+              variables: variables.map((variable) => ({
+                id: variable.id,
+                name: variable.name,
+                resolvedType: variable.resolvedType,
+                collectionId: variable.variableCollectionId,
+                valuesByMode: variable.valuesByMode as Record<string, unknown>
+              }))
+            }
+          });
+          break;
+        }
+        if (params.action === "createCollection") {
+          const collection = figma.variables.createVariableCollection(params.name);
+          figma.commitUndo();
+          reply({ ok: true, result: { collectionId: collection.id, defaultModeId: collection.defaultModeId } });
+          break;
+        }
+        if (params.action === "createVariable") {
+          const collection = await figma.variables.getVariableCollectionByIdAsync(params.collectionId);
+          if (collection === null) throw new Error(`Collection ${params.collectionId} not found.`);
+          const variable = figma.variables.createVariable(params.name, collection, params.resolvedType);
+          if (params.value !== undefined) {
+            variable.setValueForMode(collection.defaultModeId, params.value as VariableValue);
+          }
+          figma.commitUndo();
+          reply({ ok: true, result: { variableId: variable.id } });
+          break;
+        }
+        if (params.action === "setValue") {
+          const variable = await figma.variables.getVariableByIdAsync(params.variableId);
+          if (variable === null) throw new Error(`Variable ${params.variableId} not found.`);
+          variable.setValueForMode(params.modeId, params.value as VariableValue);
+          figma.commitUndo();
+          reply({ ok: true, result: { variableId: variable.id, modeId: params.modeId } });
+          break;
+        }
+        if (params.action === "bindNode") {
+          const node = await figma.getNodeByIdAsync(params.nodeId);
+          if (node === null) throw new Error(`Node ${params.nodeId} not found.`);
+          if (!("setBoundVariable" in node)) throw new Error(`Node ${params.nodeId} cannot bind variables.`);
+          const variable =
+            params.variableId === null ? null : await figma.variables.getVariableByIdAsync(params.variableId);
+          if (params.variableId !== null && variable === null) {
+            throw new Error(`Variable ${params.variableId} not found.`);
+          }
+          (node as unknown as { setBoundVariable(field: string, variable: Variable | null): void }).setBoundVariable(
+            params.field,
+            variable
+          );
+          figma.commitUndo();
+          reply({ ok: true, result: { nodeId: params.nodeId } });
+          break;
+        }
+        const node = await figma.getNodeByIdAsync(params.nodeId);
+        if (node === null) throw new Error(`Node ${params.nodeId} not found.`);
+        const list = params.target === "fills" ? (node as Editable).fills : (node as Editable).strokes;
+        if (!Array.isArray(list)) throw new Error(`Node ${params.nodeId} has no ${params.target}.`);
+        const paint = list[params.index];
+        if (paint === undefined || paint.type !== "SOLID") {
+          throw new Error(`Paint ${params.index} on ${params.nodeId} is not a solid paint.`);
+        }
+        const variable =
+          params.variableId === null ? null : await figma.variables.getVariableByIdAsync(params.variableId);
+        if (params.variableId !== null && variable === null) {
+          throw new Error(`Variable ${params.variableId} not found.`);
+        }
+        const bound = figma.variables.setBoundVariableForPaint(paint, "color", variable);
+        const next = [...list];
+        next[params.index] = bound;
+        if (params.target === "fills") (node as Editable).fills = next;
+        else (node as Editable).strokes = next;
+        figma.commitUndo();
+        reply({ ok: true, result: { nodeId: params.nodeId } });
         break;
       }
       case "readNode": {

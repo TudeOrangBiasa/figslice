@@ -22,7 +22,9 @@ type UiRequest = {
     | "createPage"
     | "setCurrentPage"
     | "createImage"
-    | "setImageFill";
+    | "setImageFill"
+    | "manageStyles"
+    | "manageVariables";
   params: Record<string, unknown>;
 };
 
@@ -69,12 +71,69 @@ type MockSceneNode = {
   counterAxisSizingMode: string;
   layoutWrap: string;
   clipsContent: boolean;
+  fillStyleId: string;
+  effectStyleId: string;
+  textStyleId: string;
+  bound: Record<string, string | null>;
   absoluteBoundingBox: { x: number; y: number; width: number; height: number };
   getCSSAsync(): Promise<Record<string, string>>;
+  setFillStyleIdAsync(id: string): Promise<void>;
+  setTextStyleIdAsync(id: string): Promise<void>;
+  setEffectStyleIdAsync(id: string): Promise<void>;
+  setBoundVariable(field: string, variable: { id: string } | null): void;
   resize(width: number, height: number): void;
   remove(): void;
   appendChild(): void;
 };
+
+type MockStyle = {
+  id: string;
+  name: string;
+  type: "PAINT" | "TEXT" | "EFFECT";
+  paints?: unknown[];
+  effects?: Array<Record<string, unknown>>;
+  fontName?: { family: string; style: string };
+  fontSize?: number;
+  lineHeight?: unknown;
+  letterSpacing?: unknown;
+  remove(): void;
+};
+
+type MockVariable = {
+  id: string;
+  name: string;
+  resolvedType: string;
+  variableCollectionId: string;
+  valuesByMode: Record<string, unknown>;
+  setValueForMode(modeId: string, value: unknown): void;
+};
+
+type MockCollection = {
+  id: string;
+  name: string;
+  modes: Array<{ modeId: string; name: string }>;
+  defaultModeId: string;
+};
+
+const mockStyles: MockStyle[] = [];
+const mockVariables: MockVariable[] = [];
+const mockCollections: MockCollection[] = [];
+let styleSeq = 0;
+let variableSeq = 0;
+
+function makeStyle(type: MockStyle["type"]): MockStyle {
+  const style: MockStyle = {
+    id: `S:${styleSeq++}`,
+    name: "",
+    type,
+    remove(): void {
+      const index = mockStyles.indexOf(style);
+      if (index >= 0) mockStyles.splice(index, 1);
+    }
+  };
+  mockStyles.push(style);
+  return style;
+}
 
 let createdSeq = 0;
 function sceneNode(type: string): MockSceneNode {
@@ -113,8 +172,27 @@ function sceneNode(type: string): MockSceneNode {
     counterAxisSizingMode: "AUTO",
     layoutWrap: "NO_WRAP",
     clipsContent: false,
+    fillStyleId: "",
+    effectStyleId: "",
+    textStyleId: "",
+    bound: {},
     absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
     getCSSAsync: async (): Promise<Record<string, string>> => ({}),
+    setFillStyleIdAsync(id: string): Promise<void> {
+      node.fillStyleId = id;
+      return Promise.resolve();
+    },
+    setTextStyleIdAsync(id: string): Promise<void> {
+      node.textStyleId = id;
+      return Promise.resolve();
+    },
+    setEffectStyleIdAsync(id: string): Promise<void> {
+      node.effectStyleId = id;
+      return Promise.resolve();
+    },
+    setBoundVariable(field: string, variable: { id: string } | null): void {
+      node.bound[field] = variable === null ? null : variable.id;
+    },
     resize(width: number, height: number): void {
       node.width = width;
       node.height = height;
@@ -184,6 +262,54 @@ const figmaMock = {
     hash: `img:${bytes.length}`,
     getBytesAsync: async (): Promise<Uint8Array> => bytes
   }),
+  createPaintStyle: (): MockStyle => makeStyle("PAINT"),
+  createTextStyle: (): MockStyle => makeStyle("TEXT"),
+  createEffectStyle: (): MockStyle => makeStyle("EFFECT"),
+  getLocalPaintStylesAsync: async (): Promise<MockStyle[]> => mockStyles.filter((s) => s.type === "PAINT"),
+  getLocalTextStylesAsync: async (): Promise<MockStyle[]> => mockStyles.filter((s) => s.type === "TEXT"),
+  getLocalEffectStylesAsync: async (): Promise<MockStyle[]> => mockStyles.filter((s) => s.type === "EFFECT"),
+  getStyleByIdAsync: async (id: string): Promise<MockStyle | null> => mockStyles.find((s) => s.id === id) ?? null,
+  variables: {
+    getLocalVariableCollectionsAsync: async (): Promise<MockCollection[]> => mockCollections,
+    getLocalVariablesAsync: async (): Promise<MockVariable[]> => mockVariables,
+    getVariableByIdAsync: async (id: string): Promise<MockVariable | null> =>
+      mockVariables.find((v) => v.id === id) ?? null,
+    getVariableCollectionByIdAsync: async (id: string): Promise<MockCollection | null> =>
+      mockCollections.find((c) => c.id === id) ?? null,
+    createVariableCollection: (name: string): MockCollection => {
+      const modeId = `M:${variableSeq++}`;
+      const collection: MockCollection = {
+        id: `C:${variableSeq++}`,
+        name,
+        modes: [{ modeId, name: "Mode 1" }],
+        defaultModeId: modeId
+      };
+      mockCollections.push(collection);
+      return collection;
+    },
+    createVariable: (name: string, collection: MockCollection, resolvedType: string): MockVariable => {
+      const variable: MockVariable = {
+        id: `V:${variableSeq++}`,
+        name,
+        resolvedType,
+        variableCollectionId: collection.id,
+        valuesByMode: {},
+        setValueForMode(modeId: string, value: unknown): void {
+          variable.valuesByMode[modeId] = value;
+        }
+      };
+      mockVariables.push(variable);
+      return variable;
+    },
+    setBoundVariableForPaint: (
+      paint: Record<string, unknown>,
+      field: string,
+      variable: MockVariable | null
+    ): Record<string, unknown> => ({
+      ...paint,
+      boundVariables: variable === null ? {} : { [field]: { type: "VARIABLE_ALIAS", id: variable.id } }
+    })
+  },
   createPage: (): MockPage => {
     const page: MockPage = {
       id: `page:${pages.length}`,
@@ -468,6 +594,159 @@ describe("code.ts rpc", () => {
     const missing = rpcResponseSchema.parse(await rpc("readNode", { nodeId: "nope" }));
     expect(missing.ok).toBe(false);
     if (!missing.ok) expect(missing.error.code).toBe("INVALID_PARAMS");
+  });
+
+  it("creates, lists, applies, and deletes styles", async () => {
+    const paint = rpcResponseSchema.parse(
+      await rpc("manageStyles", {
+        action: "create",
+        type: "PAINT",
+        name: "Brand/Ink",
+        paint: { paints: [{ type: "SOLID", color: { r: 0, g: 0, b: 1 } }] }
+      })
+    );
+    expect(paint.ok).toBe(true);
+    if (!paint.ok) throw new Error("expected ok");
+    const paintStyleId = (paint.result as { styleId: string }).styleId;
+    const paintStyle = mockStyles.find((style) => style.id === paintStyleId);
+    expect(paintStyle?.paints).toHaveLength(1);
+
+    const text = rpcResponseSchema.parse(
+      await rpc("manageStyles", {
+        action: "create",
+        type: "TEXT",
+        name: "Type/Body",
+        text: { fontName: { family: "Inter", style: "Bold" }, fontSize: 16, lineHeight: { unit: "PIXELS", value: 24 } }
+      })
+    );
+    expect(text.ok).toBe(true);
+    if (text.ok) expect(mockStyles.some((style) => style.type === "TEXT" && style.fontSize === 16)).toBe(true);
+    expect(fontLoads).toContain("Inter Bold");
+
+    const effect = rpcResponseSchema.parse(
+      await rpc("manageStyles", {
+        action: "create",
+        type: "EFFECT",
+        name: "Elevation/1",
+        effect: { effects: [{ type: "LAYER_BLUR", radius: 4 }] }
+      })
+    );
+    expect(effect.ok).toBe(true);
+
+    const listed = rpcResponseSchema.parse(await rpc("manageStyles", { action: "list" }));
+    expect(listed.ok).toBe(true);
+    if (listed.ok) {
+      const styles = (listed.result as { styles: Array<{ id: string; type: string }> }).styles;
+      expect(styles).toHaveLength(3);
+      expect(styles.find((style) => style.id === paintStyleId)?.type).toBe("PAINT");
+    }
+
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", { ops: [{ op: "create", kind: "RECTANGLE", x: 0, y: 0, width: 10, height: 10 }] })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const nodeId = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (nodeId === undefined) throw new Error("no created id");
+    const node = byId.get(nodeId) as MockSceneNode;
+
+    const applied = rpcResponseSchema.parse(
+      await rpc("manageStyles", { action: "apply", nodeId, type: "PAINT", styleId: paintStyleId })
+    );
+    expect(applied.ok).toBe(true);
+    expect(node.fillStyleId).toBe(paintStyleId);
+
+    const cleared = rpcResponseSchema.parse(
+      await rpc("manageStyles", { action: "apply", nodeId, type: "PAINT", styleId: null })
+    );
+    expect(cleared.ok).toBe(true);
+    expect(node.fillStyleId).toBe("");
+
+    const deleted = rpcResponseSchema.parse(await rpc("manageStyles", { action: "delete", styleId: paintStyleId }));
+    expect(deleted.ok).toBe(true);
+    expect(mockStyles.some((style) => style.id === paintStyleId)).toBe(false);
+  });
+
+  it("creates variables, sets values, and binds node fields and paint colors", async () => {
+    const collection = rpcResponseSchema.parse(
+      await rpc("manageVariables", { action: "createCollection", name: "Theme" })
+    );
+    expect(collection.ok).toBe(true);
+    if (!collection.ok) throw new Error("expected ok");
+    const { collectionId, defaultModeId } = collection.result as { collectionId: string; defaultModeId: string };
+
+    const spacing = rpcResponseSchema.parse(
+      await rpc("manageVariables", {
+        action: "createVariable",
+        name: "spacing",
+        collectionId,
+        resolvedType: "FLOAT",
+        value: 8
+      })
+    );
+    if (!spacing.ok) throw new Error("expected ok");
+    const spacingId = (spacing.result as { variableId: string }).variableId;
+    const spacingVar = mockVariables.find((variable) => variable.id === spacingId);
+    expect(spacingVar?.valuesByMode[defaultModeId]).toBe(8);
+
+    const updated = rpcResponseSchema.parse(
+      await rpc("manageVariables", { action: "setValue", variableId: spacingId, modeId: defaultModeId, value: 12 })
+    );
+    expect(updated.ok).toBe(true);
+    expect(spacingVar?.valuesByMode[defaultModeId]).toBe(12);
+
+    const ink = rpcResponseSchema.parse(
+      await rpc("manageVariables", {
+        action: "createVariable",
+        name: "ink",
+        collectionId,
+        resolvedType: "COLOR",
+        value: { r: 0, g: 0, b: 0 }
+      })
+    );
+    if (!ink.ok) throw new Error("expected ok");
+    const inkId = (ink.result as { variableId: string }).variableId;
+
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", {
+        ops: [
+          {
+            op: "create",
+            kind: "RECTANGLE",
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            fills: [{ type: "SOLID", color: { r: 1, g: 1, b: 1 } }]
+          }
+        ]
+      })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const nodeId = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (nodeId === undefined) throw new Error("no created id");
+    const node = byId.get(nodeId) as MockSceneNode;
+
+    const boundField = rpcResponseSchema.parse(
+      await rpc("manageVariables", { action: "bindNode", nodeId, field: "itemSpacing", variableId: spacingId })
+    );
+    expect(boundField.ok).toBe(true);
+    expect(node.bound["itemSpacing"]).toBe(spacingId);
+
+    const boundPaint = rpcResponseSchema.parse(
+      await rpc("manageVariables", { action: "bindPaint", nodeId, target: "fills", index: 0, variableId: inkId })
+    );
+    expect(boundPaint.ok).toBe(true);
+    const paint = node.fills[0] as Record<string, unknown> | undefined;
+    const bound = paint?.["boundVariables"] as Record<string, { id: string }> | undefined;
+    expect(bound?.["color"]?.id).toBe(inkId);
+
+    const listed = rpcResponseSchema.parse(await rpc("manageVariables", { action: "list" }));
+    expect(listed.ok).toBe(true);
+    if (listed.ok) {
+      const result = listed.result as { collections: Array<{ id: string }>; variables: Array<{ id: string }> };
+      expect(result.collections.some((c) => c.id === collectionId)).toBe(true);
+      expect(result.variables).toHaveLength(2);
+    }
   });
 
   it("rejects a tree too large for one frame instead of killing the socket", async () => {

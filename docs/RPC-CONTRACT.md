@@ -68,6 +68,8 @@ Default bind address: `127.0.0.1:3891` (override via `FIGSLICE_PORT`). Never bin
 | `setCurrentPage` | SDK → Bridge → Plugin | `{ pageId: string }` | `{ pageId }` |
 | `createImage` | SDK → Bridge → Plugin | `{ base64, x, y, width, height, parentId?, name?, scaleMode?, cornerRadius? }` | `{ nodeId, imageHash }`. Base64 capped at 8MB. |
 | `setImageFill` | SDK → Bridge → Plugin | `{ nodeId, base64, scaleMode? }` | `{ nodeId, imageHash }` |
+| `manageStyles` | SDK → Bridge → Plugin | `{ action: 'list' }` or `{ action: 'create', type, name, paint? \| text? \| effect? }` or `{ action: 'apply', nodeId, type, styleId \| null }` or `{ action: 'delete', styleId }` | `{ styles? , styleId?, nodeId? }`. Local paint, text, and effect styles. |
+| `manageVariables` | SDK → Bridge → Plugin | `{ action: 'list' }`, `createCollection`, `createVariable`, `setValue`, `bindNode`, `bindPaint` | `{ collections?, variables?, collectionId?, defaultModeId?, variableId?, modeId?, nodeId? }`. Local collections, values per mode, node-field and paint-color binding. |
 | `readNode` | SDK → Bridge → Plugin | `{ nodeId: string, maxNodes?: number }` | `{ tree, cssFailures? }`. Raw serialized subtree, validated by `serializedNodeSchema`; no pruning. |
 | `applyEdit` | SDK → Bridge → Plugin | `{ ops: Array<Create \| Update \| Move \| Resize \| Delete> }` | `{ createdIds, updatedIds, deletedIds }`. One batch, one `figma.commitUndo()`; partial progress is committed on failure. |
 | `exportNodeAsset` | SDK → Bridge → Plugin | `{ nodeId: string, format: 'SVG' \| 'PNG', scale?: 1 \| 2, offset?: number, maxBytes?: number }` | `{ assetKey, mime, base64, sha256, nextOffset? }`. `sha256` always covers the full asset; `nextOffset` means another chunk follows. |

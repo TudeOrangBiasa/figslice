@@ -14,7 +14,9 @@ export const rpcMethodSchema = z.enum([
   "createPage",
   "setCurrentPage",
   "createImage",
-  "setImageFill"
+  "setImageFill",
+  "manageStyles",
+  "manageVariables"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -246,6 +248,145 @@ export const setImageFillResultSchema = z.object({
 });
 export type SetImageFillResult = z.infer<typeof setImageFillResultSchema>;
 
+export const styleTypeSchema = z.enum(["PAINT", "TEXT", "EFFECT"]);
+export type StyleType = z.infer<typeof styleTypeSchema>;
+
+const textStyleInputSchema = z.object({
+  fontName: z.object({ family: z.string().min(1), style: z.string().min(1) }),
+  fontSize: z.number().positive(),
+  lineHeight: z
+    .object({ unit: z.enum(["PIXELS", "PERCENT", "AUTO"]), value: z.number().positive().optional() })
+    .optional(),
+  letterSpacing: z.object({ unit: z.enum(["PIXELS", "PERCENT"]), value: z.number() }).optional()
+});
+
+export const manageStylesParamsSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("list") }),
+  z.object({
+    action: z.literal("create"),
+    type: styleTypeSchema,
+    name: z.string().min(1),
+    paint: z.object({ paints: z.array(solidPaintSchema).min(1) }).optional(),
+    text: textStyleInputSchema.optional(),
+    effect: z.object({ effects: z.array(effectSchema).min(1) }).optional()
+  }),
+  z.object({
+    action: z.literal("apply"),
+    nodeId: z.string().min(1),
+    type: styleTypeSchema,
+    styleId: z.string().min(1).nullable()
+  }),
+  z.object({ action: z.literal("delete"), styleId: z.string().min(1) })
+]);
+export type ManageStylesParams = z.infer<typeof manageStylesParamsSchema>;
+
+export const styleInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  type: styleTypeSchema
+});
+export type StyleInfo = z.infer<typeof styleInfoSchema>;
+
+export const manageStylesResultSchema = z.object({
+  styles: z.array(styleInfoSchema).optional(),
+  styleId: z.string().optional(),
+  nodeId: z.string().optional()
+});
+export type ManageStylesResult = z.infer<typeof manageStylesResultSchema>;
+
+export const variableResolvedTypeSchema = z.enum(["COLOR", "FLOAT", "STRING", "BOOLEAN"]);
+export type VariableResolvedType = z.infer<typeof variableResolvedTypeSchema>;
+
+export const variableAliasSchema = z.object({
+  type: z.literal("VARIABLE_ALIAS"),
+  id: z.string().min(1)
+});
+export const variableValueSchema = z.union([
+  z.number(),
+  z.string(),
+  z.boolean(),
+  rgbaSchema,
+  variableAliasSchema
+]);
+export type VariableValueInput = z.infer<typeof variableValueSchema>;
+
+export const variableNodeFieldSchema = z.enum([
+  "width",
+  "height",
+  "minWidth",
+  "maxWidth",
+  "minHeight",
+  "maxHeight",
+  "itemSpacing",
+  "paddingLeft",
+  "paddingRight",
+  "paddingTop",
+  "paddingBottom",
+  "visible",
+  "opacity",
+  "cornerRadius",
+  "strokeWeight"
+]);
+export type VariableNodeField = z.infer<typeof variableNodeFieldSchema>;
+
+export const variableModeSchema = z.object({ modeId: z.string().min(1), name: z.string() });
+export const variableCollectionInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  modes: z.array(variableModeSchema),
+  defaultModeId: z.string().min(1)
+});
+export const variableInfoSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+  resolvedType: variableResolvedTypeSchema,
+  collectionId: z.string().min(1),
+  valuesByMode: z.record(z.string(), variableValueSchema)
+});
+
+export const manageVariablesParamsSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("list") }),
+  z.object({ action: z.literal("createCollection"), name: z.string().min(1) }),
+  z.object({
+    action: z.literal("createVariable"),
+    name: z.string().min(1),
+    collectionId: z.string().min(1),
+    resolvedType: variableResolvedTypeSchema,
+    value: variableValueSchema.optional()
+  }),
+  z.object({
+    action: z.literal("setValue"),
+    variableId: z.string().min(1),
+    modeId: z.string().min(1),
+    value: variableValueSchema
+  }),
+  z.object({
+    action: z.literal("bindNode"),
+    nodeId: z.string().min(1),
+    field: variableNodeFieldSchema,
+    variableId: z.string().min(1).nullable()
+  }),
+  z.object({
+    action: z.literal("bindPaint"),
+    nodeId: z.string().min(1),
+    target: z.enum(["fills", "strokes"]),
+    index: z.number().int().nonnegative().default(0),
+    variableId: z.string().min(1).nullable()
+  })
+]);
+export type ManageVariablesParams = z.infer<typeof manageVariablesParamsSchema>;
+
+export const manageVariablesResultSchema = z.object({
+  collections: z.array(variableCollectionInfoSchema).optional(),
+  variables: z.array(variableInfoSchema).optional(),
+  collectionId: z.string().optional(),
+  defaultModeId: z.string().optional(),
+  variableId: z.string().optional(),
+  modeId: z.string().optional(),
+  nodeId: z.string().optional()
+});
+export type ManageVariablesResult = z.infer<typeof manageVariablesResultSchema>;
+
 function requestVariant<M extends RpcMethod, P extends z.ZodTypeAny>(method: M, params: P) {
   return z.object({ reqId: reqIdSchema, method: z.literal(method), params });
 }
@@ -263,7 +404,9 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("createPage", createPageParamsSchema),
   requestVariant("setCurrentPage", setCurrentPageParamsSchema),
   requestVariant("createImage", createImageParamsSchema),
-  requestVariant("setImageFill", setImageFillParamsSchema)
+  requestVariant("setImageFill", setImageFillParamsSchema),
+  requestVariant("manageStyles", manageStylesParamsSchema),
+  requestVariant("manageVariables", manageVariablesParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

@@ -15,6 +15,8 @@ import {
   createImageResultSchema,
   createPageResultSchema,
   listPagesResultSchema,
+  manageStylesResultSchema,
+  manageVariablesResultSchema,
   prunedDesignSpecSchema,
   readNodeResultSchema,
   rpcRequestSchema,
@@ -144,7 +146,23 @@ describe("rpc schemas", () => {
       { method: "createPage", params: { name: "Author" } },
       { method: "setCurrentPage", params: { pageId: "1:1" } },
       { method: "createImage", params: { base64: "aGVsbG8=", x: 0, y: 0, width: 10, height: 10 } },
-      { method: "setImageFill", params: { nodeId: "1:1", base64: "aGVsbG8=" } }
+      { method: "setImageFill", params: { nodeId: "1:1", base64: "aGVsbG8=" } },
+      { method: "manageStyles", params: { action: "list" } },
+      {
+        method: "manageStyles",
+        params: { action: "create", type: "PAINT", name: "Brand/Ink", paint: { paints: [{ type: "SOLID", color: { r: 0, g: 0, b: 0 } }] } }
+      },
+      { method: "manageStyles", params: { action: "apply", nodeId: "1:1", type: "EFFECT", styleId: null } },
+      { method: "manageStyles", params: { action: "delete", styleId: "S:1" } },
+      { method: "manageVariables", params: { action: "list" } },
+      { method: "manageVariables", params: { action: "createCollection", name: "Theme" } },
+      {
+        method: "manageVariables",
+        params: { action: "createVariable", name: "ink", collectionId: "C:1", resolvedType: "COLOR", value: { r: 0, g: 0, b: 0 } }
+      },
+      { method: "manageVariables", params: { action: "setValue", variableId: "V:1", modeId: "M:1", value: 8 } },
+      { method: "manageVariables", params: { action: "bindNode", nodeId: "1:1", field: "itemSpacing", variableId: "V:1" } },
+      { method: "manageVariables", params: { action: "bindPaint", nodeId: "1:1", target: "fills", index: 0, variableId: null } }
     ];
     for (const c of cases) {
       expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
@@ -324,6 +342,17 @@ describe("page and image results", () => {
     expect(setCurrentPageResultSchema.safeParse({ pageId: "1:2" }).success).toBe(true);
     expect(createImageResultSchema.safeParse({ nodeId: "2:1", imageHash: "abc" }).success).toBe(true);
     expect(setImageFillResultSchema.safeParse({ nodeId: "2:1", imageHash: "abc" }).success).toBe(true);
+    expect(
+      manageStylesResultSchema.safeParse({ styles: [{ id: "S:1", name: "Brand", type: "PAINT" }] }).success
+    ).toBe(true);
+    expect(
+      manageVariablesResultSchema.safeParse({
+        collections: [{ id: "C:1", name: "Theme", modes: [{ modeId: "M:1", name: "Light" }], defaultModeId: "M:1" }],
+        variables: [
+          { id: "V:1", name: "ink", resolvedType: "COLOR", collectionId: "C:1", valuesByMode: { "M:1": { r: 0, g: 0, b: 0 } } }
+        ]
+      }).success
+    ).toBe(true);
   });
 });
 

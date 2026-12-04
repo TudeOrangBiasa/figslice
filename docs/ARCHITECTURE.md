@@ -171,7 +171,9 @@ export interface VerifyReport {
 Canvas access is native and bidirectional. `readNode` returns a raw serialized
 subtree for any node id. Page management (`listPages`, `createPage`,
 `setCurrentPage`) and images (`createImage`, `setImageFill`, both taking base64)
-are native RPCs too. `applyEdit` is one RPC carrying a batch of typed
+are native RPCs too. `manageStyles` covers local paint, text, and effect styles
+plus applying them, and `manageVariables` covers local collections, variables,
+values per mode, node-field binding, and paint-color binding. `applyEdit` is one RPC carrying a batch of typed
 operations (`create`, `update`, `move`, `resize`, `delete`) applied in one
 Figma undo step. `update` covers name, box, visibility, opacity, fills,
 strokes, stroke weight/alignment, effects (shadows and blurs), text content,

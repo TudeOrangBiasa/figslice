@@ -33,6 +33,8 @@ const INSPECT_SDK = {
     setCurrentPage: "(pageId: string) => { pageId }",
     createImage: "(opts: { base64, x, y, width, height, parentId?, name?, scaleMode?, cornerRadius? }) => { nodeId, imageHash }",
     setImageFill: "(nodeId: string, base64: string, scaleMode?: 'FILL'|'FIT'|'CROP'|'TILE') => { nodeId, imageHash }",
+    manageStyles: "(params: { action: 'list'|'create'|'apply'|'delete', ... }) => { styles?, styleId?, nodeId? }",
+    manageVariables: "(params: { action: 'list'|'createCollection'|'createVariable'|'setValue'|'bindNode'|'bindPaint', ... }) => { collections?, variables?, ... }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
     figwright: {
