@@ -5,6 +5,7 @@ import { Bridge, BridgeClient } from "@figslice/bridge";
 import {
   extractSelectionResultSchema,
   exportNodeAssetResultSchema,
+  figwrightCallResultSchema,
   preflightAuditResultSchema,
   preflightFixResultSchema,
   applyEditResultSchema,
@@ -31,6 +32,8 @@ import {
   type CreateImageResult,
   type CreatePageResult,
   type EditOp,
+  type FigwrightCallParams,
+  type FigwrightCallResult,
   type ImageScaleMode,
   type ListPagesResult,
   type ManageAnnotationsParams,
@@ -67,6 +70,8 @@ import {
   type TokenTable
 } from "@figslice/pruner";
 import { captureAndExtract, diffPngs, ensureChromium, score, styleDiff } from "@figslice/verify";
+import { figwrightTools as figwrightToolsNative } from "./figwright-native.js";
+import { SERVER_ONLY_TOOLS, callServerTool } from "./figwright-server.js";
 import type {
   ExtractOptions,
   ExtractResult,
@@ -96,6 +101,8 @@ export type FigSlice = {
   searchNodes(params: SearchNodesParams): Promise<SearchNodesResult>;
   getImageFill(nodeId: string, target?: "fills" | "strokes", index?: number): Promise<{ imageHash: string; mime: string; bytes: Buffer; sha256: string }>;
   exportNode(nodeId: string, format: "SVG" | "PNG" | "PDF", scale?: 1 | 2): Promise<{ bytes: Buffer; mime: string; sha256: string }>;
+  figwrightCall(params: FigwrightCallParams): Promise<FigwrightCallResult>;
+  figwrightTools(): ReturnType<typeof figwrightToolsNative>;
   setImageFill(nodeId: string, base64: string, scaleMode?: ImageScaleMode): Promise<{ nodeId: string; imageHash: string }>;
   verify(opts: VerifyOptions): Promise<VerifyResult>;
 };
@@ -200,6 +207,21 @@ export async function createFigSlice(options: FigSliceOptions = {}): Promise<Fig
       assertChecksum("image fill", bytes, parsed.sha256);
       return { imageHash: parsed.imageHash, mime: parsed.mime, bytes, sha256: parsed.sha256 };
     },
+    figwrightCall: async (params) => {
+      if (params.tool in SERVER_ONLY_TOOLS) {
+        const result = await callServerTool(params.tool, params.args, async (tool, args) => {
+          const plain =
+            args !== null && typeof args === "object" && !Array.isArray(args)
+              ? (args as Record<string, unknown>)
+              : {};
+          const reply = await client.call("figwrightCall", { tool, args: plain });
+          return figwrightCallResultSchema.parse(reply).result;
+        });
+        return { result };
+      }
+      return call("figwrightCall", { ...params }, (raw) => figwrightCallResultSchema.parse(raw));
+    },
+    figwrightTools: () => figwrightToolsNative(),
     exportNode: async (nodeId, format, scale) => {
       const asset = await fetchAssetBytes(client, nodeId, format, scale);
       return { bytes: asset.bytes, mime: asset.mime, sha256: asset.sha256 };

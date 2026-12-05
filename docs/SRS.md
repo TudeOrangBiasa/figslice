@@ -44,6 +44,8 @@
 
 | **FR-20** | **Baseline Regression Diff:** CLI MUST export a node as PNG and diff it against a saved baseline with pixelmatch and SSIM, writing `current.png`, `diff-heatmap.png`, and `diff-report.json`. `--update` writes the baseline; a changed-pixel ratio above `--max-pixel-ratio` (default `0.01`) exits `1`; a size mismatch exits `1` with `SIZE_MISMATCH`. | Integration test writes a baseline, passes an unchanged render, fails a drift above the threshold, and reports a size mismatch with artifacts on disk. |
 
+| **FR-21** | **Native Figwright Parity:** All 147 Figwright 0.8.1 tools MUST be callable through FigSlice without installing `figwright-mcp` or loading Figwright's plugin. 139 tools dispatch through the vendored sandbox handler layer; 8 Node-side tools run in `@figslice/sdk`. Discovery returns the full catalog on demand. The MCP surface remains exactly two tools. | A parity test asserts the catalog has 147 names, 139 sandbox handlers, and 8 server-only handlers with no gaps or extras; an integration test calls a native tool through the bridge; the sidecar remains optional behind `--sidecar`. |
+
 ### 1.5 Code-Mode SDK, CLI & Agent Skill (`packages/sdk`, `packages/cli`, `skills/`)
 
 | ID | Requirement | Verifiable Acceptance Criteria |

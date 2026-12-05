@@ -85,7 +85,7 @@ describe("figslice mcp", () => {
     expect(r5?.error?.code).toBe(-32603);
   }, 60000);
 
-  it("exposes Figwright's catalog through run_script without listing its tools", async () => {
+  it("exposes the native Figwright catalog and the optional sidecar through run_script", async () => {
     const fake = join(__dirname, "..", "..", "..", "fixtures", "figwright", "fake-mcp.mjs");
     const mcp = startMcp({
       FIGSLICE_FIGWRIGHT_MCP: process.execPath,
@@ -101,7 +101,7 @@ describe("figslice mcp", () => {
         name: "run_script",
         arguments: {
           script:
-            "(async () => { const tools = await figwright.tools(); const ping = await figwright.call('ping'); return { count: tools.length, text: ping.content[0].text }; })()"
+            "(async () => { const tools = figwright.tools(); const toolkit = sdk.createFigwrightToolkit(); const ping = await toolkit.call('ping'); toolkit.close(); return { count: tools.length, text: ping.content[0].text }; })()"
         }
       }
     });
@@ -110,7 +110,7 @@ describe("figslice mcp", () => {
     const text = firstContentText(r2?.result) || "{}";
     const payload = JSON.parse(text) as { ok: boolean; result: { value: { count: number; text: string } } };
     expect(payload.ok).toBe(true);
-    expect(payload.result.value).toEqual({ count: 2, text: "pong" });
+    expect(payload.result.value).toEqual({ count: 147, text: "pong" });
   }, 60000);
 
   it("fails hostile scripts closed without host access", async () => {

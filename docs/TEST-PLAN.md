@@ -26,6 +26,7 @@ All automated tests MUST run **100% offline** via `pnpm test` (Vitest) without r
 - CLI integration: baseline diff writes the baseline, passes an unchanged render, fails drift above the pixel-ratio cap, respects a raised cap, and reports size mismatch with artifacts.
 - Unit: protocol rejects an empty batch and an unknown op.
 - Live: `figslice` SDK `applyEdit` against the real plugin creates a frame, moves and resizes it, then deletes it, all undoable as one step per call.
+- Native Figwright parity: the catalog has 147 tools; the plugin registers exactly the 139 sandbox tools and the SDK owns the 8 Node-side tools; `figwrightCall` dispatches through the bridge; server tools cover project analysis, component scan, screenshots, use_file, and design snapshots.
 - Sidecar: a fake `figwright-mcp` speaks newline-delimited JSON-RPC over stdio. SDK and CLI tests assert `tools/list`, `tools/call`, `run_script` access through the lazy proxy, pure `--json` stdout, and a clear install message when the binary is missing. The real Figwright plugin remains an operator proof.
 
 ## 2. Golden Fixture 1: Pruner (`fixtures/figma/pricing-card.raw.json`)

@@ -32,7 +32,8 @@ type UiRequest = {
     | "getImageFill"
     | "managePrototype"
     | "manageMotion"
-    | "manageLibrary";
+    | "manageLibrary"
+    | "figwrightCall";
   params: Record<string, unknown>;
 };
 
@@ -1282,6 +1283,38 @@ describe("code.ts rpc", () => {
         expect((imported.result as { imported: { id: string } }).imported.id).toBe(expectedId);
       }
     }
+  });
+
+  it("dispatches native Figwright tools through the plugin", async () => {
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", { ops: [{ op: "create", kind: "FRAME", x: 0, y: 0, width: 100, height: 100 }] })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const nodeId = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (nodeId === undefined) throw new Error("no created id");
+    const selectedNode = byId.get(nodeId) as MockSceneNode & { parent?: unknown };
+    selectedNode.parent = currentPage;
+    selection = [selectedNode];
+
+    const selected = rpcResponseSchema.parse(await rpc("figwrightCall", { tool: "get_selection" }));
+    expect(selected.ok).toBe(true);
+    if (selected.ok) {
+      const result = (selected.result as { result: { pageId: string; nodes: unknown[] } }).result;
+      expect(result.pageId).toBe(currentPage.id);
+      expect(result.nodes).toHaveLength(1);
+    }
+
+    const before = commitCount;
+    const opacity = rpcResponseSchema.parse(
+      await rpc("figwrightCall", { tool: "set_opacity", args: { nodeId, opacity: 0.4 }, requestId: "op-1" })
+    );
+    expect(opacity.ok).toBe(true);
+    expect((byId.get(nodeId) as MockSceneNode).opacity).toBe(0.4);
+    expect(commitCount).toBe(before + 1);
+
+    const unknown = rpcResponseSchema.parse(await rpc("figwrightCall", { tool: "nope" }));
+    expect(unknown.ok).toBe(false);
+    selection = [];
   });
 
   it("rejects a tree too large for one frame instead of killing the socket", async () => {

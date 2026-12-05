@@ -10,7 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@figslice/protocol": "workspace:*"
+    "@figslice/protocol": "workspace:*",
+    "@figslice/figwright-shared": "workspace:*"
   },
   "devDependencies": {
     "@figma/plugin-typings": "^1.143.0",

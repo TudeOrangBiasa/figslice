@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["**/dist/**", "**/node_modules/**"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", "packages/plugin/src/vendor/**", "packages/sdk/src/vendor/**", "packages/figwright-shared/src/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

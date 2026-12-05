@@ -43,10 +43,12 @@ plus `manageStyles`, `manageVariables`, `manageComponents`,
 `manageAnnotations`, `managePrototype`, `manageMotion`, `manageLibrary`,
 `searchNodes`,
 `getImageFill`, `listPages`, `createImage`, and `exportNode`.
-For tools not native yet, use `figslice figwright tools --json` to discover tools and
-`figslice figwright call <tool> --args '<json>' --json` to run one. This proxies
-Figwright's full catalog without loading its schemas. It needs Figwright's MCP
-server and plugin installed; the native `applyEdit` SDK path works without them.
+For the rest of Figwright's 147 tools, use `figslice figwright tools --json` to
+discover names and `figslice figwright call <tool> --args '<json>' --json` to run
+one, or `figwrightCall({ tool, args })` on the SDK. All 147 run natively: 139 in
+the FigSlice plugin and 8 in Node. No Figwright install is required. The
+`--sidecar` flag keeps the optional `figwright-mcp` proxy; binary export flags
+are ignored because the JSON bridge returns base64.
 
 ## Verdicts
 

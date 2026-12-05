@@ -1,3 +1,4 @@
+import "./vendor/figwright/sandbox/shims.js";
 import type {
   ApplyEditResult,
   AssetRole,
@@ -15,6 +16,9 @@ import type {
   StyleInfo
 } from "@figslice/protocol";
 import { isIconContainer, isIconNodeType } from "@figslice/protocol/icons";
+import { createSandboxHandlers } from "./vendor/figwright/sandbox/handlers/registry.js";
+import type { SandboxHandlers } from "./vendor/figwright/sandbox/dispatcher.js";
+import { resumeHostYield } from "./vendor/figwright/sandbox/cooperative.js";
 import { fromBase64, sha256Hex, toBase64, utf8ByteLength } from "./codec.js";
 import { applyPreflightFix, auditPreflight, planPreflightFix, type FixTarget } from "./preflight.js";
 import { hasVisibleImageFill, serializeTree, type SerializableNode } from "./serialize.js";
@@ -43,7 +47,8 @@ type UiRequest = {
     | "getImageFill"
     | "managePrototype"
     | "manageMotion"
-    | "manageLibrary";
+    | "manageLibrary"
+    | "figwrightCall";
   params: Record<string, unknown>;
 };
 
@@ -634,7 +639,11 @@ async function extractSelection(
   };
 }
 
-figma.ui.onmessage = async (msg: UiRequest) => {
+let figwrightHandlers: SandboxHandlers | undefined;
+
+figma.ui.onmessage = async (raw: unknown) => {
+  if (resumeHostYield(raw)) return;
+  const msg = raw as UiRequest;
   const reply = (body: Record<string, unknown>) => figma.ui.postMessage({ reqId: msg.reqId, ...body });
   try {
     switch (msg.method) {
@@ -1300,6 +1309,27 @@ figma.ui.onmessage = async (msg: UiRequest) => {
         }
         const variable = await figma.variables.importVariableByKeyAsync(params.key);
         reply({ ok: true, result: { imported: { kind: "VARIABLE", id: variable.id, name: variable.name } } });
+        break;
+      }
+      case "figwrightCall": {
+        const tool = typeof msg.params["tool"] === "string" ? msg.params["tool"] : "";
+        const rawArgs = msg.params["args"];
+        const args =
+          rawArgs !== null && typeof rawArgs === "object" && !Array.isArray(rawArgs)
+            ? (rawArgs as Record<string, unknown>)
+            : {};
+        const requestId = typeof msg.params["requestId"] === "string" ? msg.params["requestId"] : undefined;
+        // JSON transport cannot carry Uint8Array; drop the binary flag so export
+        // tools take their base64 branch instead of returning an unserializable one.
+        const plainArgs = { ...args };
+        delete plainArgs["binary"];
+        figwrightHandlers ??= createSandboxHandlers(figma);
+        const handler = Object.prototype.hasOwnProperty.call(figwrightHandlers, tool)
+          ? figwrightHandlers[tool]
+          : undefined;
+        if (handler === undefined) throw new Error(`Figwright tool ${tool} is not registered.`);
+        const result = await handler(requestId === undefined ? plainArgs : { ...plainArgs, requestId });
+        reply({ ok: true, result: { result: result ?? null } });
         break;
       }
       case "managePrototype": {

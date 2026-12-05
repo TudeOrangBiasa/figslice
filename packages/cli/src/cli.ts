@@ -149,11 +149,29 @@ program
   .argument("[action]", "tools | call", "tools")
   .argument("[tool]", "tool name for call")
   .option("--args <json>", "JSON arguments for call", "{}")
-  .option("--command <bin>", "Figwright MCP binary (or FIGSLICE_FIGWRIGHT_MCP)")
+  .option("--sidecar", "use the Figwright MCP proxy instead of the native handlers")
+  .option("--command <bin>", "Figwright MCP binary (or FIGSLICE_FIGWRIGHT_MCP); implies --sidecar")
+  .option("--port <n>", "bridge port")
+  .option("--token <t>", "pairing token (or FIGSLICE_TOKEN)")
   .option("--json", "machine-readable output on stdout")
-  .action(async (action: string, tool: string | undefined, opts: { args?: string; command?: string; json?: boolean }) => {
-    await figwrightCommand({ action, tool, args: opts.args, command: opts.command, json: opts.json });
-  });
+  .action(
+    async (
+      action: string,
+      tool: string | undefined,
+      opts: { args?: string; sidecar?: boolean; command?: string; port?: string; token?: string; json?: boolean }
+    ) => {
+      await figwrightCommand({
+        action,
+        tool,
+        args: opts.args,
+        sidecar: opts.sidecar,
+        command: opts.command,
+        port: opts.port === undefined ? undefined : Number(opts.port),
+        token: opts.token,
+        json: opts.json
+      });
+    }
+  );
 
 program
   .command("mcp")

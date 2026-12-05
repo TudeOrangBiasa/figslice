@@ -7,9 +7,11 @@
   "exports": {
     ".": "./dist/index.js"
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && node -e \"require('node:fs').copyFileSync('src/figwright-catalog.json','dist/figwright-catalog.json')\"",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint src test",
     "test": "vitest run"
@@ -18,7 +20,12 @@
     "@figslice/bridge": "workspace:*",
     "@figslice/protocol": "workspace:*",
     "@figslice/pruner": "workspace:*",
-    "@figslice/verify": "workspace:*"
+    "@figslice/verify": "workspace:*",
+    "@figslice/figwright-shared": "workspace:*",
+    "fdir": "^6.5.0",
+    "ignore": "^7.0.17",
+    "oxc-parser": "^0.161.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/ws": "^8.5.10",

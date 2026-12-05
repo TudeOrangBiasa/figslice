@@ -23,7 +23,8 @@ export const rpcMethodSchema = z.enum([
   "getImageFill",
   "managePrototype",
   "manageMotion",
-  "manageLibrary"
+  "manageLibrary",
+  "figwrightCall"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -737,6 +738,16 @@ export const motionStyleSchema = z.object({
 });
 export type MotionStyleInfo = z.infer<typeof motionStyleSchema>;
 
+export const figwrightCallParamsSchema = z.object({
+  tool: z.string().min(1),
+  args: z.record(z.string(), z.unknown()).optional(),
+  requestId: z.string().min(1).optional()
+});
+export type FigwrightCallParams = z.infer<typeof figwrightCallParamsSchema>;
+
+export const figwrightCallResultSchema = z.object({ result: z.unknown() });
+export type FigwrightCallResult = z.infer<typeof figwrightCallResultSchema>;
+
 export const manageMotionParamsSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("listStyles") }),
   z.object({
@@ -786,7 +797,8 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("getImageFill", getImageFillParamsSchema),
   requestVariant("managePrototype", managePrototypeParamsSchema),
   requestVariant("manageMotion", manageMotionParamsSchema),
-  requestVariant("manageLibrary", manageLibraryParamsSchema)
+  requestVariant("manageLibrary", manageLibraryParamsSchema),
+  requestVariant("figwrightCall", figwrightCallParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

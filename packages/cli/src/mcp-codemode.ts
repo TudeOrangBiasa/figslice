@@ -1,7 +1,6 @@
 import { createInterface } from "node:readline";
 import { createContext, runInContext } from "node:vm";
 import * as sdk from "@figslice/sdk";
-import { createFigwrightToolkit, type FigwrightToolkit } from "@figslice/sdk";
 import { log } from "./output.js";
 
 export const MCP_VERSION = "0.1.0";
@@ -45,10 +44,12 @@ const INSPECT_SDK = {
     manageLibrary: "(params: { action: 'listCollections'|'listVariables'|'import', ... }) => { collections?, variables?, imported? }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
+    figwrightCall: "(params: { tool, args?, requestId? }) => { result }  // native Figwright handler over the bridge",
+    figwrightTools: "() => Array<{ name, description, kind, inputSchema }>  // full 147-tool catalog, loaded on demand",
     figwright: {
-      tools: "() => Promise<Array<{ name, description, inputSchema }>>  // Figwright's full catalog, fetched on demand",
-      call: "(name: string, args?: object) => Promise<{ content, isError? }>  // content[].text carries the payload",
-      note: "Requires Figwright's MCP server and plugin (npm i -g @figwright/mcp). Keeps this MCP surface at two tools."
+      tools: "() => Array<{ name, description, kind, inputSchema }>  // native catalog; no sidecar needed",
+      call: "(name: string, args?: object) => Promise<{ content, isError? }>  // native handler, MCP-shaped result",
+      sidecar: "sdk.createFigwrightToolkit() remains available for the optional Figwright MCP proxy."
     },
     example: [
       "const fs = await createFigSlice({ port: 3891 });",
@@ -66,14 +67,15 @@ const INSPECT_SDK = {
  */
 export async function runScript(source: string): Promise<ToolResult> {
   const logs: string[] = [];
-  let figwrightToolkit: FigwrightToolkit | undefined;
   try {
-    // Lazy: scripts that never touch Figwright pay nothing, and a missing
-    // Figwright install cannot break the slicing tools.
+    // Native handlers first: the 147-tool catalog no longer needs a sidecar.
     const figwright = Object.freeze({
-      tools: () => (figwrightToolkit ??= createFigwrightToolkit()).tools(),
-      call: (name: string, args?: Record<string, unknown>) =>
-        (figwrightToolkit ??= createFigwrightToolkit()).call(name, args)
+      tools: () => sdk.figwrightTools(),
+      call: async (name: string, args?: Record<string, unknown>) => {
+        const fs = await sdk.createFigSlice();
+        const result = await fs.figwrightCall({ tool: name, args });
+        return { content: [{ type: "text", text: JSON.stringify(result.result) }], isError: false };
+      }
     });
     const context = createContext({
       sdk: Object.freeze({ ...sdk }),
@@ -93,8 +95,6 @@ export async function runScript(source: string): Promise<ToolResult> {
     return { ok: true, result: { value: result, logs } };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
-  } finally {
-    figwrightToolkit?.close();
   }
 }
 

@@ -4,8 +4,13 @@ authors. Preserve this file when redistributing.
 
 1. awdr74100/figwright (MIT) — loopback WebSocket relay on 127.0.0.1 with
    Host/Origin checks, leader/follower handover, and the 40 ms Figma sandbox
-   yielding pattern. Adapted in packages/bridge and packages/plugin; the
-   135+ authoring/write tools were not taken.
+   yielding pattern. Adapted in packages/bridge and packages/plugin. The
+   sandbox handler layer (147 tools) and the Node-side project/token/design
+   tools are vendored from Figwright 53b0fdd2b726c1b9e1d7080bc04b3e04aaa68b1d
+   under packages/plugin/src/vendor/figwright and
+   packages/sdk/src/vendor/figwright-server, with MIT headers preserved in
+   their LICENSE files. Only import specifiers and the wire dispatcher differ;
+   `scripts/vendor-figwright*.mjs` regenerate the copies.
 
 2. M00N7682/imugi (MIT) — Playwright capture, SSIM plus pixelmatch diff, red
    diff heatmap, and side-by-side region crop pairs with the < 0.7 rewrite vs

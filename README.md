@@ -87,13 +87,16 @@ instances, properties, and variant sets (`manageComponents`), Dev Mode
 annotations (`manageAnnotations`), node search (`searchNodes`), original image
 fills (`getImageFill`), `exportNode` for SVG, PNG, or PDF, prototype reactions
 (`managePrototype`), Motion styles (`manageMotion`), 3D transforms, FigJam
-connectors, and published-library imports (`manageLibrary`). A second, optional path
-proxies Figwright's catalog: The full Figwright catalog is proxied through Code-Mode:
-`figslice figwright tools --json` lists it, `figslice figwright call <tool>
---args '<json>' --json` runs one, and `run_script` exposes the same proxy as a
-lazy `figwright` object. Install the sidecar first with
-`npm i -g @figwright/mcp`, and keep Figwright's plugin open in Figma. The MCP
-surface stays at two tools; the 147 schemas never enter the agent context.
+connectors, and published-library imports (`manageLibrary`). All 147 Figwright
+tools are also native: 139 run in the plugin through a vendored handler layer
+(including Figma Draw, boolean/vector ops, slides, and the full style/variable
+surface) and 8 Node-side tools cover project scans, token/component/icon maps,
+screenshots, `use_file`, and design snapshots. `figslice figwright tools --json`
+lists the catalog, `figslice figwright call <tool> --args '<json>' --json` runs
+one, and `run_script` gets a lazy `figwright` object. The optional
+`figwright-mcp` sidecar is still available with `--sidecar` or
+`createFigwrightToolkit`; no global install is needed otherwise. The MCP
+surface stays at two tools; the 147 schemas load only on demand.
 
 ## License
 

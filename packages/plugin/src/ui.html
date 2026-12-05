@@ -29,6 +29,15 @@
     // code.ts -> bridge: figma.ui.postMessage lands here as event.data.pluginMessage.
     onmessage = (ev) => {
       const msg = ev.data && ev.data.pluginMessage;
+      // Figwright's sandbox yields a host turn through the panel. Reply from a
+      // message task so long reads never freeze the editor.
+      if (msg && msg.tag === '@figwright/yield' && msg.kind === 'yield-request') {
+        parent.postMessage(
+          { pluginMessage: { tag: '@figwright/yield', kind: 'yield-resume', id: msg.id, background: document.hidden } },
+          '*'
+        );
+        return;
+      }
       if (msg && msg.reqId && ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
     };
 
