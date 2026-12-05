@@ -26,12 +26,15 @@ figslice preflight                                 # optional Auto Layout audit
 figslice extract --out .figslice/current          # spec.json + ref.png + assets
 # ... build the component from spec.json ...
 figslice verify --url http://localhost:3000/card --selector "[data-testid='card']" --spec .figslice/current
+figslice diff 10:42 --baseline .figslice/baseline.png   # PASS/FAIL vs a saved PNG
 ```
 
 `verify` exits `0` on `DONE` (DFS at or above threshold, default 96, with zero
 high-severity drifts), `1` on `ACTION_REQUIRED`, and `2` on config, selector,
 or bridge errors. With `--json`, stdout carries exactly one JSON document and
-every log line goes to stderr.
+every log line goes to stderr. `diff --update` saves the current node render as
+the baseline; later runs compare against it with pixelmatch and SSIM and write
+the current render, a heatmap, and a small JSON report.
 
 ## Closed loop
 

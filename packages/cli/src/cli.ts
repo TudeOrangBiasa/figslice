@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { Command } from "commander";
+import { diffCommand } from "./commands/diff.js";
 import { extractCommand } from "./commands/extract.js";
 import { figwrightCommand } from "./commands/figwright.js";
 import { initCommand } from "./commands/init.js";
@@ -95,6 +96,46 @@ program
         spec: opts.spec,
         selector: opts.selector,
         threshold: opts.threshold === undefined ? undefined : Number(opts.threshold),
+        json: opts.json,
+        port: opts.port === undefined ? undefined : Number(opts.port),
+        token: opts.token
+      });
+    }
+  );
+
+program
+  .command("diff")
+  .description("Diff a Figma node against a saved baseline PNG")
+  .argument("<nodeId>", "Figma node id")
+  .requiredOption("--baseline <path>", "baseline PNG path")
+  .option("--update", "write the current render as the baseline")
+  .option("--max-pixel-ratio <n>", "allowed changed-pixel ratio", "0.01")
+  .option("--scale <n>", "export scale 1 or 2", "1")
+  .option("--out <dir>", "artifact output dir")
+  .option("--json", "machine-readable output on stdout")
+  .option("--port <n>", "bridge port")
+  .option("--token <t>", "pairing token (or FIGSLICE_TOKEN)")
+  .action(
+    async (
+      nodeId: string,
+      opts: {
+        baseline: string;
+        update?: boolean;
+        maxPixelRatio?: string;
+        scale?: string;
+        out?: string;
+        json?: boolean;
+        port?: string;
+        token?: string;
+      }
+    ) => {
+      await diffCommand(process.cwd(), {
+        nodeId,
+        baseline: opts.baseline,
+        update: opts.update,
+        maxPixelRatio: opts.maxPixelRatio === undefined ? undefined : Number(opts.maxPixelRatio),
+        scale: opts.scale === "2" ? 2 : 1,
+        out: opts.out,
         json: opts.json,
         port: opts.port === undefined ? undefined : Number(opts.port),
         token: opts.token

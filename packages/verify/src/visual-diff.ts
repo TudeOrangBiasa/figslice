@@ -10,6 +10,8 @@ export type ErrorBox = { x: number; y: number; width: number; height: number };
 export type VisualDiff = {
   pixelDiffRatio: number;
   ssim: number;
+  width: number;
+  height: number;
   /** Red diff heatmap, PNG-encoded. Always written, even when empty. */
   heatmap: Buffer;
   /** Side-by-side ref/impl crops for the worst regions. Empty on exact match. */
@@ -91,6 +93,8 @@ export function diffPngs(ref: Buffer, impl: Buffer, maxCrops = 5): VisualDiff {
   return {
     pixelDiffRatio: diffPixels / (width * height),
     ssim: mssim,
+    width,
+    height,
     heatmap: PNG.sync.write(diffImg),
     cropPairs: boxes.map((box) => stitchPair(a, b, box))
   };
