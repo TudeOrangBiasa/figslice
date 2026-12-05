@@ -40,6 +40,8 @@ const INSPECT_SDK = {
     searchNodes: "(params: { query?, types?, pageId?, limit? }) => { nodes: [{ id, name, type, pageId }] }",
     getImageFill: "(nodeId, target?: 'fills'|'strokes', index?: number) => { imageHash, mime, bytes, sha256 }  // original bytes",
     exportNode: "(nodeId, format: 'SVG'|'PNG'|'PDF', scale?: 1|2) => { bytes, mime, sha256 }",
+    managePrototype: "(params: { action: 'getReactions'|'setReactions'|'getFlowStartingPoints'|'setFlowStartingPoints', ... }) => { reactions?, points?, nodeId? }",
+    manageMotion: "(params: { action: 'listStyles'|'applyStyle'|'removeStyle'|'playhead', ... }) => { styles?, appliedStyleId?, playheadPosition? }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
     figwright: {

@@ -4,6 +4,8 @@ import type {
   EditOp,
   ManageAnnotationsParams,
   ManageComponentsParams,
+  ManageMotionParams,
+  ManagePrototypeParams,
   ManageStylesParams,
   ManageVariablesParams,
   SearchNodesParams,
@@ -36,7 +38,9 @@ type UiRequest = {
     | "manageComponents"
     | "manageAnnotations"
     | "searchNodes"
-    | "getImageFill";
+    | "getImageFill"
+    | "managePrototype"
+    | "manageMotion";
   params: Record<string, unknown>;
 };
 
@@ -1212,6 +1216,105 @@ figma.ui.onmessage = async (msg: UiRequest) => {
             sha256: sha256Hex(bytes)
           }
         });
+        break;
+      }
+      case "managePrototype": {
+        const params = msg.params as unknown as ManagePrototypeParams;
+        if (params.action === "getFlowStartingPoints") {
+          reply({
+            ok: true,
+            result: {
+              points: figma.currentPage.flowStartingPoints.map((point) => ({
+                nodeId: point.nodeId,
+                name: point.name
+              }))
+            }
+          });
+          break;
+        }
+        if (params.action === "setFlowStartingPoints") {
+          figma.currentPage.flowStartingPoints = params.points.map((point) => ({
+            nodeId: point.nodeId,
+            name: point.name
+          }));
+          figma.commitUndo();
+          reply({ ok: true, result: { points: params.points } });
+          break;
+        }
+        const node = await figma.getNodeByIdAsync(params.nodeId);
+        if (node === null) throw new Error(`Node ${params.nodeId} not found.`);
+        if (params.action === "getReactions") {
+          if (!("reactions" in node)) throw new Error(`Node ${params.nodeId} has no prototype reactions.`);
+          reply({ ok: true, result: { reactions: (node as ReactionMixin).reactions } });
+          break;
+        }
+        if (!("setReactionsAsync" in node)) throw new Error(`Node ${params.nodeId} cannot hold reactions.`);
+        const reactions = params.reactions.map((reaction) => ({
+          trigger: reaction.trigger === null ? null : (reaction.trigger as Trigger),
+          actions: reaction.actions.map((action) => {
+            if (action.type === "NODE") {
+              return {
+                type: "NODE",
+                destinationId: action.destinationId,
+                navigation: action.navigation,
+                transition:
+                  action.transition === undefined || action.transition === null
+                    ? null
+                    : {
+                        type: action.transition.type,
+                        duration: action.transition.duration,
+                        easing: action.transition.easing
+                      }
+              } as Action;
+            }
+            return action as Action;
+          })
+        })) as Reaction[];
+        await (node as unknown as ReactionMixin).setReactionsAsync(reactions);
+        figma.commitUndo();
+        reply({ ok: true, result: { nodeId: params.nodeId } });
+        break;
+      }
+      case "manageMotion": {
+        const params = msg.params as unknown as ManageMotionParams;
+        if (params.action === "listStyles") {
+          const styles = figma.motion.figmaAnimationStyles();
+          reply({
+            ok: true,
+            result: {
+              styles: styles.map((style) => ({ styleId: style.styleId, name: style.name, props: style.props }))
+            }
+          });
+          break;
+        }
+        if (params.action === "playhead") {
+          reply({ ok: true, result: { playheadPosition: figma.motion.playheadPosition ?? null } });
+          break;
+        }
+        const node = await figma.getNodeByIdAsync(params.nodeId);
+        if (node === null) throw new Error(`Node ${params.nodeId} not found.`);
+        if (params.action === "removeStyle") {
+          if (!("removeAnimationStyle" in node)) throw new Error(`Node ${params.nodeId} has no motion styles.`);
+          (node as unknown as MotionNodeMixin).removeAnimationStyle(params.appliedStyleId);
+          figma.commitUndo();
+          reply({ ok: true, result: { nodeId: params.nodeId } });
+          break;
+        }
+        if (!("applyAnimationStyle" in node)) throw new Error(`Node ${params.nodeId} cannot take a motion style.`);
+        const configuration =
+          params.duration === undefined && params.timelineOffset === undefined && params.props === undefined
+            ? undefined
+            : {
+                ...(params.duration === undefined ? {} : { duration: params.duration }),
+                ...(params.timelineOffset === undefined ? {} : { timelineOffset: params.timelineOffset }),
+                ...(params.props === undefined ? {} : { props: params.props })
+              };
+        const appliedStyleId = (node as unknown as MotionNodeMixin).applyAnimationStyle(
+          params.styleId,
+          configuration as AnimationStyleConfiguration | undefined
+        );
+        figma.commitUndo();
+        reply({ ok: true, result: { appliedStyleId } });
         break;
       }
       case "readNode": {

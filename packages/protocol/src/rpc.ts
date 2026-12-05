@@ -20,7 +20,9 @@ export const rpcMethodSchema = z.enum([
   "manageComponents",
   "manageAnnotations",
   "searchNodes",
-  "getImageFill"
+  "getImageFill",
+  "managePrototype",
+  "manageMotion"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -592,6 +594,89 @@ export const getImageFillResultSchema = z.object({
 });
 export type GetImageFillResult = z.infer<typeof getImageFillResultSchema>;
 
+export const reactionTriggerSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("ON_CLICK") }),
+  z.object({ type: z.literal("ON_DRAG") }),
+  z.object({ type: z.literal("MOUSE_DOWN") }),
+  z.object({ type: z.literal("MOUSE_UP") }),
+  z.object({ type: z.literal("MOUSE_ENTER") }),
+  z.object({ type: z.literal("MOUSE_LEAVE") }),
+  z.object({ type: z.literal("AFTER_TIMEOUT"), timeout: z.number().positive() })
+]);
+export type ReactionTriggerInput = z.infer<typeof reactionTriggerSchema>;
+
+export const reactionTransitionSchema = z.object({
+  type: z.enum(["DISSOLVE", "SMART_ANIMATE", "MOVE_IN", "MOVE_OUT", "PUSH", "SLIDE_IN", "SLIDE_OUT"]),
+  duration: z.number().nonnegative(),
+  easing: z.object({ type: z.string().min(1) }).passthrough().optional()
+});
+
+export const reactionActionSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("NODE"),
+    destinationId: z.string().min(1),
+    navigation: z.enum(["NAVIGATE", "OVERLAY", "SWAP", "SCROLL_TO"]),
+    transition: reactionTransitionSchema.nullable().optional()
+  }),
+  z.object({ type: z.literal("BACK") }),
+  z.object({ type: z.literal("CLOSE") }),
+  z.object({ type: z.literal("URL"), url: z.string().url() })
+]);
+export type ReactionActionInput = z.infer<typeof reactionActionSchema>;
+
+export const reactionInputSchema = z.object({
+  trigger: reactionTriggerSchema.nullable(),
+  actions: z.array(reactionActionSchema).min(1)
+});
+export type ReactionInput = z.infer<typeof reactionInputSchema>;
+
+export const flowStartingPointSchema = z.object({ nodeId: z.string().min(1), name: z.string() });
+
+export const managePrototypeParamsSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("getReactions"), nodeId: z.string().min(1) }),
+  z.object({ action: z.literal("setReactions"), nodeId: z.string().min(1), reactions: z.array(reactionInputSchema).max(50) }),
+  z.object({ action: z.literal("getFlowStartingPoints") }),
+  z.object({ action: z.literal("setFlowStartingPoints"), points: z.array(flowStartingPointSchema).max(50) })
+]);
+export type ManagePrototypeParams = z.infer<typeof managePrototypeParamsSchema>;
+
+export const managePrototypeResultSchema = z.object({
+  reactions: z.array(z.unknown()).optional(),
+  points: z.array(flowStartingPointSchema).optional(),
+  nodeId: z.string().optional()
+});
+export type ManagePrototypeResult = z.infer<typeof managePrototypeResultSchema>;
+
+export const motionStyleSchema = z.object({
+  styleId: z.string().min(1),
+  name: z.string(),
+  props: z.unknown().optional()
+});
+export type MotionStyleInfo = z.infer<typeof motionStyleSchema>;
+
+export const manageMotionParamsSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("listStyles") }),
+  z.object({
+    action: z.literal("applyStyle"),
+    nodeId: z.string().min(1),
+    styleId: z.string().min(1),
+    duration: z.number().positive().optional(),
+    timelineOffset: z.number().optional(),
+    props: z.record(z.string(), z.unknown()).optional()
+  }),
+  z.object({ action: z.literal("removeStyle"), nodeId: z.string().min(1), appliedStyleId: z.string().min(1) }),
+  z.object({ action: z.literal("playhead") })
+]);
+export type ManageMotionParams = z.infer<typeof manageMotionParamsSchema>;
+
+export const manageMotionResultSchema = z.object({
+  styles: z.array(motionStyleSchema).optional(),
+  appliedStyleId: z.string().optional(),
+  nodeId: z.string().optional(),
+  playheadPosition: z.number().nullable().optional()
+});
+export type ManageMotionResult = z.infer<typeof manageMotionResultSchema>;
+
 function requestVariant<M extends RpcMethod, P extends z.ZodTypeAny>(method: M, params: P) {
   return z.object({ reqId: reqIdSchema, method: z.literal(method), params });
 }
@@ -615,7 +700,9 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("manageComponents", manageComponentsParamsSchema),
   requestVariant("manageAnnotations", manageAnnotationsParamsSchema),
   requestVariant("searchNodes", searchNodesParamsSchema),
-  requestVariant("getImageFill", getImageFillParamsSchema)
+  requestVariant("getImageFill", getImageFillParamsSchema),
+  requestVariant("managePrototype", managePrototypeParamsSchema),
+  requestVariant("manageMotion", manageMotionParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

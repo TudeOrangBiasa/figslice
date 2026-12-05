@@ -18,6 +18,8 @@ import {
   getImageFillResultSchema,
   manageAnnotationsResultSchema,
   manageComponentsResultSchema,
+  manageMotionResultSchema,
+  managePrototypeResultSchema,
   manageStylesResultSchema,
   manageVariablesResultSchema,
   prunedDesignSpecSchema,
@@ -190,7 +192,24 @@ describe("rpc schemas", () => {
       { method: "manageAnnotations", params: { action: "clear", nodeId: "1:1" } },
       { method: "searchNodes", params: { query: "Card", types: ["COMPONENT"], limit: 10 } },
       { method: "getImageFill", params: { nodeId: "2:1", target: "fills", index: 0 } },
-      { method: "exportNodeAsset", params: { nodeId: "1:1", format: "PDF" } }
+      { method: "exportNodeAsset", params: { nodeId: "1:1", format: "PDF" } },
+      { method: "managePrototype", params: { action: "getReactions", nodeId: "1:1" } },
+      {
+        method: "managePrototype",
+        params: {
+          action: "setReactions",
+          nodeId: "1:1",
+          reactions: [
+            { trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE", destinationId: "2:2", navigation: "NAVIGATE" }] }
+          ]
+        }
+      },
+      { method: "managePrototype", params: { action: "getFlowStartingPoints" } },
+      { method: "managePrototype", params: { action: "setFlowStartingPoints", points: [{ nodeId: "1:1", name: "Start" }] } },
+      { method: "manageMotion", params: { action: "listStyles" } },
+      { method: "manageMotion", params: { action: "applyStyle", nodeId: "1:1", styleId: "AS:1", duration: 0.4 } },
+      { method: "manageMotion", params: { action: "removeStyle", nodeId: "1:1", appliedStyleId: "AS:1:applied" } },
+      { method: "manageMotion", params: { action: "playhead" } }
     ];
     for (const c of cases) {
       expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
@@ -381,6 +400,19 @@ describe("page and image results", () => {
     ).toBe(true);
     expect(
       searchNodesResultSchema.safeParse({ nodes: [{ id: "2:1", name: "Card", type: "COMPONENT", pageId: "0:1" }] }).success
+    ).toBe(true);
+    expect(
+      managePrototypeResultSchema.safeParse({
+        reactions: [{ trigger: { type: "ON_CLICK" }, actions: [{ type: "NODE" }] }],
+        points: [{ nodeId: "1:1", name: "Start" }]
+      }).success
+    ).toBe(true);
+    expect(
+      manageMotionResultSchema.safeParse({
+        styles: [{ styleId: "AS:1", name: "Fade", props: {} }],
+        appliedStyleId: "AS:1:applied",
+        playheadPosition: 1.5
+      }).success
     ).toBe(true);
     expect(
       getImageFillResultSchema.safeParse({

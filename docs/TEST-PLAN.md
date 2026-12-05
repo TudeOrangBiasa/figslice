@@ -21,6 +21,7 @@ All automated tests MUST run **100% offline** via `pnpm test` (Vitest) without r
 - Unit: style create/list/apply/delete for paint, text, and effect; variable collection/variable creation, value updates, node-field binding, and paint-color binding.
 - Unit: component create/convert, instance create/swap/detach, component properties and values, list envelopes, and variant set combination.
 - Unit: annotation categories and node annotations, node search by name/type/page, original image-fill bytes with mime and checksum, and PDF export.
+- Unit: prototype reactions and flow starting points; motion style listing, application, removal, and playhead.
 - Unit: protocol rejects an empty batch and an unknown op.
 - Live: `figslice` SDK `applyEdit` against the real plugin creates a frame, moves and resizes it, then deletes it, all undoable as one step per call.
 - Sidecar: a fake `figwright-mcp` speaks newline-delimited JSON-RPC over stdio. SDK and CLI tests assert `tools/list`, `tools/call`, `run_script` access through the lazy proxy, pure `--json` stdout, and a clear install message when the binary is missing. The real Figwright plugin remains an operator proof.

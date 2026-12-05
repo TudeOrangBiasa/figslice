@@ -178,7 +178,10 @@ values per mode, node-field binding, and paint-color binding.
 swap/detach, component properties, and variant sets. `manageAnnotations` reads
 and writes Dev Mode annotations, `searchNodes` scans by name and type, and
 `getImageFill` returns the original bytes of an image fill. Export supports
-SVG, PNG, and PDF, chunked. `applyEdit` is one RPC carrying a batch of typed
+SVG, PNG, and PDF, chunked. `managePrototype` reads and writes reactions and
+page flow starting points; `manageMotion` lists and applies Motion animation
+styles and reads the playhead (the Motion API is beta, so raw keyframe tracks
+are out of scope for now). `applyEdit` is one RPC carrying a batch of typed
 operations (`create`, `update`, `move`, `resize`, `delete`) applied in one
 Figma undo step. `update` covers name, box, visibility, opacity, fills,
 strokes, stroke weight/alignment, effects (shadows and blurs), text content,

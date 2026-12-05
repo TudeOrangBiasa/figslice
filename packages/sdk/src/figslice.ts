@@ -14,6 +14,8 @@ import {
   getImageFillResultSchema,
   manageAnnotationsResultSchema,
   manageComponentsResultSchema,
+  manageMotionResultSchema,
+  managePrototypeResultSchema,
   manageStylesResultSchema,
   manageVariablesResultSchema,
   prunedDesignSpecSchema,
@@ -33,6 +35,10 @@ import {
   type ManageAnnotationsParams,
   type ManageAnnotationsResult,
   type ManageComponentsParams,
+  type ManageMotionParams,
+  type ManageMotionResult,
+  type ManagePrototypeParams,
+  type ManagePrototypeResult,
   type ManageComponentsResult,
   type ManageStylesParams,
   type ManageStylesResult,
@@ -81,6 +87,8 @@ export type FigSlice = {
   manageVariables(params: ManageVariablesParams): Promise<ManageVariablesResult>;
   manageComponents(params: ManageComponentsParams): Promise<ManageComponentsResult>;
   manageAnnotations(params: ManageAnnotationsParams): Promise<ManageAnnotationsResult>;
+  managePrototype(params: ManagePrototypeParams): Promise<ManagePrototypeResult>;
+  manageMotion(params: ManageMotionParams): Promise<ManageMotionResult>;
   searchNodes(params: SearchNodesParams): Promise<SearchNodesResult>;
   getImageFill(nodeId: string, target?: "fills" | "strokes", index?: number): Promise<{ imageHash: string; mime: string; bytes: Buffer; sha256: string }>;
   exportNode(nodeId: string, format: "SVG" | "PNG" | "PDF", scale?: 1 | 2): Promise<{ bytes: Buffer; mime: string; sha256: string }>;
@@ -172,6 +180,9 @@ export async function createFigSlice(options: FigSliceOptions = {}): Promise<Fig
       call("manageComponents", { ...params }, (raw) => manageComponentsResultSchema.parse(raw)),
     manageAnnotations: (params) =>
       call("manageAnnotations", { ...params }, (raw) => manageAnnotationsResultSchema.parse(raw)),
+    managePrototype: (params) =>
+      call("managePrototype", { ...params }, (raw) => managePrototypeResultSchema.parse(raw)),
+    manageMotion: (params) => call("manageMotion", { ...params }, (raw) => manageMotionResultSchema.parse(raw)),
     searchNodes: (params) => call("searchNodes", { ...params }, (raw) => searchNodesResultSchema.parse(raw)),
     getImageFill: async (nodeId, target, index) => {
       const raw = await client.call("getImageFill", {

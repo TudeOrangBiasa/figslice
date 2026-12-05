@@ -29,7 +29,9 @@ type UiRequest = {
     | "manageComponents"
     | "manageAnnotations"
     | "searchNodes"
-    | "getImageFill";
+    | "getImageFill"
+    | "managePrototype"
+    | "manageMotion";
   params: Record<string, unknown>;
 };
 
@@ -85,6 +87,8 @@ type MockSceneNode = {
   properties: Record<string, unknown>;
   swappedTo: string;
   annotations: Array<Record<string, unknown>>;
+  reactions: Array<Record<string, unknown>>;
+  animationStyles: Array<{ id: string; styleId: string }>;
   absoluteBoundingBox: { x: number; y: number; width: number; height: number };
   getCSSAsync(): Promise<Record<string, string>>;
   setFillStyleIdAsync(id: string): Promise<void>;
@@ -96,6 +100,9 @@ type MockSceneNode = {
   detachInstance(): MockSceneNode;
   addComponentProperty(name: string, type: string, defaultValue: unknown): string;
   setProperties(properties: Record<string, unknown>): void;
+  setReactionsAsync(reactions: Array<Record<string, unknown>>): Promise<void>;
+  applyAnimationStyle(styleId: string): string;
+  removeAnimationStyle(id: string): void;
   resize(width: number, height: number): void;
   remove(): void;
   appendChild(): void;
@@ -200,6 +207,8 @@ function sceneNode(type: string): MockSceneNode {
     properties: {},
     swappedTo: "",
     annotations: [],
+    reactions: [],
+    animationStyles: [],
     absoluteBoundingBox: { x: 0, y: 0, width: 100, height: 100 },
     getCSSAsync: async (): Promise<Record<string, string>> => ({}),
     setFillStyleIdAsync(id: string): Promise<void> {
@@ -234,6 +243,18 @@ function sceneNode(type: string): MockSceneNode {
     setProperties(properties: Record<string, unknown>): void {
       Object.assign(node.properties, properties);
     },
+    setReactionsAsync(reactions: Array<Record<string, unknown>>): Promise<void> {
+      node.reactions = reactions;
+      return Promise.resolve();
+    },
+    applyAnimationStyle(styleId: string): string {
+      const applied = `${styleId}:applied`;
+      node.animationStyles.push({ id: applied, styleId });
+      return applied;
+    },
+    removeAnimationStyle(id: string): void {
+      node.animationStyles = node.animationStyles.filter((entry) => entry.id !== id);
+    },
     resize(width: number, height: number): void {
       node.width = width;
       node.height = height;
@@ -258,6 +279,7 @@ type MockPage = {
   appendChild(): void;
   get selection(): unknown[];
   findAllWithCriteria(criteria: { types?: string[] }): MockSceneNode[];
+  flowStartingPoints: Array<{ nodeId: string; name: string }>;
 };
 
 const pages: MockPage[] = [];
@@ -275,7 +297,8 @@ let currentPage: MockPage = {
   appendChild: (): void => {
     /* page accepts children */
   },
-  findAllWithCriteria: mockFindAll
+  findAllWithCriteria: mockFindAll,
+  flowStartingPoints: []
 };
 pages.push(currentPage);
 byId.set(currentPage.id, currentPage);
@@ -328,6 +351,12 @@ const figmaMock = {
   getImageByHash: (hash: string): { getBytesAsync(): Promise<Uint8Array> } | null => {
     const bytes = images.get(hash);
     return bytes === undefined ? null : { getBytesAsync: async (): Promise<Uint8Array> => bytes };
+  },
+  motion: {
+    playheadPosition: 1.5,
+    figmaAnimationStyles: (): Array<{ styleId: string; name: string; props: Record<string, unknown> }> => [
+      { styleId: "AS:1", name: "Fade", props: {} }
+    ]
   },
   annotations: {
     getAnnotationCategoriesAsync: async (): Promise<Array<{ id: string; label: string; color: string }>> =>
@@ -400,7 +429,8 @@ const figmaMock = {
       appendChild: (): void => {
         /* page accepts children */
       },
-      findAllWithCriteria: mockFindAll
+      findAllWithCriteria: mockFindAll,
+      flowStartingPoints: []
     };
     pages.push(page);
     byId.set(page.id, page);
@@ -1052,6 +1082,83 @@ describe("code.ts rpc", () => {
     );
     expect(exported.ok).toBe(true);
     if (exported.ok) expect((exported.result as { mime: string }).mime).toBe("application/pdf");
+  });
+
+  it("sets prototype reactions and flow starting points", async () => {
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", { ops: [{ op: "create", kind: "FRAME", x: 0, y: 0, width: 100, height: 100 }] })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const nodeId = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (nodeId === undefined) throw new Error("no created id");
+    const node = byId.get(nodeId) as MockSceneNode;
+
+    const set = rpcResponseSchema.parse(
+      await rpc("managePrototype", {
+        action: "setReactions",
+        nodeId,
+        reactions: [
+          {
+            trigger: { type: "ON_CLICK" },
+            actions: [{ type: "NODE", destinationId: "2:2", navigation: "NAVIGATE" }]
+          }
+        ]
+      })
+    );
+    expect(set.ok).toBe(true);
+    expect(node.reactions).toHaveLength(1);
+    expect((node.reactions[0]?.["trigger"] as { type: string }).type).toBe("ON_CLICK");
+
+    const got = rpcResponseSchema.parse(await rpc("managePrototype", { action: "getReactions", nodeId }));
+    expect(got.ok).toBe(true);
+
+    const points = rpcResponseSchema.parse(
+      await rpc("managePrototype", {
+        action: "setFlowStartingPoints",
+        points: [{ nodeId, name: "Start" }]
+      })
+    );
+    expect(points.ok).toBe(true);
+    expect(currentPage.flowStartingPoints).toEqual([{ nodeId, name: "Start" }]);
+
+    const listed = rpcResponseSchema.parse(await rpc("managePrototype", { action: "getFlowStartingPoints" }));
+    expect(listed.ok).toBe(true);
+  });
+
+  it("lists and applies motion styles and reads the playhead", async () => {
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", { ops: [{ op: "create", kind: "FRAME", x: 0, y: 0, width: 10, height: 10 }] })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const nodeId = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (nodeId === undefined) throw new Error("no created id");
+    const node = byId.get(nodeId) as MockSceneNode;
+
+    const listed = rpcResponseSchema.parse(await rpc("manageMotion", { action: "listStyles" }));
+    expect(listed.ok).toBe(true);
+    if (listed.ok) {
+      const styles = (listed.result as { styles: Array<{ styleId: string }> }).styles;
+      expect(styles[0]?.styleId).toBe("AS:1");
+    }
+
+    const applied = rpcResponseSchema.parse(
+      await rpc("manageMotion", { action: "applyStyle", nodeId, styleId: "AS:1", duration: 0.4 })
+    );
+    expect(applied.ok).toBe(true);
+    if (applied.ok) {
+      const appliedStyleId = (applied.result as { appliedStyleId: string }).appliedStyleId;
+      expect(appliedStyleId).toBe("AS:1:applied");
+      expect(node.animationStyles[0]?.id).toBe(appliedStyleId);
+
+      const removed = rpcResponseSchema.parse(
+        await rpc("manageMotion", { action: "removeStyle", nodeId, appliedStyleId })
+      );
+      expect(removed.ok).toBe(true);
+      expect(node.animationStyles).toEqual([]);
+    }
+
+    const playhead = rpcResponseSchema.parse(await rpc("manageMotion", { action: "playhead" }));
+    if (playhead.ok) expect((playhead.result as { playheadPosition: number }).playheadPosition).toBe(1.5);
   });
 
   it("rejects a tree too large for one frame instead of killing the socket", async () => {
