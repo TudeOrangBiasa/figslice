@@ -22,7 +22,8 @@ export const rpcMethodSchema = z.enum([
   "searchNodes",
   "getImageFill",
   "managePrototype",
-  "manageMotion"
+  "manageMotion",
+  "manageLibrary"
 ]);
 export type RpcMethod = z.infer<typeof rpcMethodSchema>;
 
@@ -100,6 +101,25 @@ const effectSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("BACKGROUND_BLUR"), radius: z.number().nonnegative(), visible: z.boolean().optional() })
 ]);
 
+export const transform3dSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("NONE") }),
+  z.object({
+    type: z.literal("FIXED_ORDER"),
+    translateZ: z.number(),
+    rotateX: z.number(),
+    rotateY: z.number(),
+    rotateZ: z.number(),
+    backfaceVisible: z.boolean().optional(),
+    visible: z.boolean().optional()
+  })
+]);
+export type Transform3dInput = z.infer<typeof transform3dSchema>;
+
+export const transformOriginSchema = z.object({
+  x: z.object({ unit: z.enum(["PERCENT", "PIXELS"]), value: z.number() }),
+  y: z.object({ unit: z.enum(["PERCENT", "PIXELS"]), value: z.number() })
+});
+
 const updateNodeOpSchema = z.object({
   op: z.literal("update"),
   nodeId: z.string().min(1),
@@ -136,7 +156,9 @@ const updateNodeOpSchema = z.object({
   primaryAxisSizingMode: z.enum(["FIXED", "AUTO"]).optional(),
   counterAxisSizingMode: z.enum(["FIXED", "AUTO"]).optional(),
   layoutWrap: z.enum(["NO_WRAP", "WRAP"]).optional(),
-  clipsContent: z.boolean().optional()
+  clipsContent: z.boolean().optional(),
+  transform3d: transform3dSchema.optional(),
+  transformOrigin: transformOriginSchema.optional()
 });
 
 const deleteNodesOpSchema = z.object({
@@ -158,12 +180,34 @@ const resizeNodeOpSchema = z.object({
   height: z.number().positive()
 });
 
+export const connectorEndpointSchema = z
+  .object({
+    endpointNodeId: z.string().min(1).optional(),
+    magnet: z.enum(["NONE", "AUTO", "TOP", "LEFT", "BOTTOM", "RIGHT", "CENTER"]).optional(),
+    position: z.object({ x: z.number(), y: z.number() }).optional()
+  })
+  .refine((endpoint) => endpoint.endpointNodeId !== undefined || endpoint.position !== undefined, {
+    message: "A connector endpoint needs endpointNodeId or position."
+  });
+export type ConnectorEndpointInput = z.infer<typeof connectorEndpointSchema>;
+
+const connectorOpSchema = z.object({
+  op: z.literal("connector"),
+  name: z.string().min(1).optional(),
+  start: connectorEndpointSchema,
+  end: connectorEndpointSchema,
+  lineType: z.enum(["ELBOWED", "STRAIGHT", "CURVED"]).optional(),
+  strokeWeight: z.number().positive().optional(),
+  strokes: z.array(solidPaintSchema).min(1).optional()
+});
+
 export const editOpSchema = z.discriminatedUnion("op", [
   createNodeOpSchema,
   updateNodeOpSchema,
   deleteNodesOpSchema,
   moveNodesOpSchema,
-  resizeNodeOpSchema
+  resizeNodeOpSchema,
+  connectorOpSchema
 ]);
 export type EditOp = z.infer<typeof editOpSchema>;
 
@@ -632,6 +676,45 @@ export type ReactionInput = z.infer<typeof reactionInputSchema>;
 
 export const flowStartingPointSchema = z.object({ nodeId: z.string().min(1), name: z.string() });
 
+export const libraryCollectionSchema = z.object({
+  key: z.string().min(1),
+  name: z.string(),
+  libraryName: z.string()
+});
+export type LibraryCollectionInfo = z.infer<typeof libraryCollectionSchema>;
+
+export const libraryVariableSchema = z.object({
+  key: z.string().min(1),
+  name: z.string(),
+  resolvedType: z.string()
+});
+export type LibraryVariableInfo = z.infer<typeof libraryVariableSchema>;
+
+export const manageLibraryParamsSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("listCollections") }),
+  z.object({ action: z.literal("listVariables"), collectionKey: z.string().min(1) }),
+  z.object({
+    action: z.literal("import"),
+    kind: z.enum(["COMPONENT", "STYLE", "VARIABLE"]),
+    key: z.string().min(1)
+  })
+]);
+export type ManageLibraryParams = z.infer<typeof manageLibraryParamsSchema>;
+
+export const importedAssetSchema = z.object({
+  kind: z.enum(["COMPONENT", "STYLE", "VARIABLE"]),
+  id: z.string().min(1),
+  name: z.string()
+});
+export type ImportedAssetInfo = z.infer<typeof importedAssetSchema>;
+
+export const manageLibraryResultSchema = z.object({
+  collections: z.array(libraryCollectionSchema).optional(),
+  variables: z.array(libraryVariableSchema).optional(),
+  imported: importedAssetSchema.optional()
+});
+export type ManageLibraryResult = z.infer<typeof manageLibraryResultSchema>;
+
 export const managePrototypeParamsSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("getReactions"), nodeId: z.string().min(1) }),
   z.object({ action: z.literal("setReactions"), nodeId: z.string().min(1), reactions: z.array(reactionInputSchema).max(50) }),
@@ -702,7 +785,8 @@ export const rpcRequestSchema = z.discriminatedUnion("method", [
   requestVariant("searchNodes", searchNodesParamsSchema),
   requestVariant("getImageFill", getImageFillParamsSchema),
   requestVariant("managePrototype", managePrototypeParamsSchema),
-  requestVariant("manageMotion", manageMotionParamsSchema)
+  requestVariant("manageMotion", manageMotionParamsSchema),
+  requestVariant("manageLibrary", manageLibraryParamsSchema)
 ]);
 export type RpcRequest = z.infer<typeof rpcRequestSchema>;
 

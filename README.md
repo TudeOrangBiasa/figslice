@@ -83,7 +83,8 @@ variables with node and paint binding (`manageVariables`), and components,
 instances, properties, and variant sets (`manageComponents`), Dev Mode
 annotations (`manageAnnotations`), node search (`searchNodes`), original image
 fills (`getImageFill`), `exportNode` for SVG, PNG, or PDF, prototype reactions
-(`managePrototype`), and Motion styles (`manageMotion`). A second, optional path
+(`managePrototype`), Motion styles (`manageMotion`), 3D transforms, FigJam
+connectors, and published-library imports (`manageLibrary`). A second, optional path
 proxies Figwright's catalog: The full Figwright catalog is proxied through Code-Mode:
 `figslice figwright tools --json` lists it, `figslice figwright call <tool>
 --args '<json>' --json` runs one, and `run_script` exposes the same proxy as a

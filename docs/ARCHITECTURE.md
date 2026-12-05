@@ -181,7 +181,9 @@ and writes Dev Mode annotations, `searchNodes` scans by name and type, and
 SVG, PNG, and PDF, chunked. `managePrototype` reads and writes reactions and
 page flow starting points; `manageMotion` lists and applies Motion animation
 styles and reads the playhead (the Motion API is beta, so raw keyframe tracks
-are out of scope for now). `applyEdit` is one RPC carrying a batch of typed
+are out of scope for now). `update` carries 3D transforms and origins; a
+`connector` op creates FigJam connectors. `manageLibrary` imports published
+components, styles, and variables from enabled libraries. `applyEdit` is one RPC carrying a batch of typed
 operations (`create`, `update`, `move`, `resize`, `delete`) applied in one
 Figma undo step. `update` covers name, box, visibility, opacity, fills,
 strokes, stroke weight/alignment, effects (shadows and blurs), text content,

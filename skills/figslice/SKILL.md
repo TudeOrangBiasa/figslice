@@ -40,7 +40,8 @@ DFS at or above threshold with zero high-severity drifts; anything else stays
 Slicing writes nothing to Figma. Native canvas access is `readNode(nodeId)` and
 `applyEdit` on the SDK (node CRUD, text/fonts, strokes, effects, auto-layout),
 plus `manageStyles`, `manageVariables`, `manageComponents`,
-`manageAnnotations`, `managePrototype`, `manageMotion`, `searchNodes`,
+`manageAnnotations`, `managePrototype`, `manageMotion`, `manageLibrary`,
+`searchNodes`,
 `getImageFill`, `listPages`, `createImage`, and `exportNode`.
 For tools not native yet, use `figslice figwright tools --json` to discover tools and
 `figslice figwright call <tool> --args '<json>' --json` to run one. This proxies

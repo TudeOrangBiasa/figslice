@@ -31,7 +31,8 @@ type UiRequest = {
     | "searchNodes"
     | "getImageFill"
     | "managePrototype"
-    | "manageMotion";
+    | "manageMotion"
+    | "manageLibrary";
   params: Record<string, unknown>;
 };
 
@@ -40,6 +41,7 @@ let selection: unknown[] = [];
 let commitCount = 0;
 const byId = new Map<string, unknown>();
 const createdNodes: MockSceneNode[] = [];
+let connectorSeq = 0;
 const removedIds: string[] = [];
 const fontLoads: string[] = [];
 
@@ -78,6 +80,8 @@ type MockSceneNode = {
   counterAxisSizingMode: string;
   layoutWrap: string;
   clipsContent: boolean;
+  transform3d: { type: string; [key: string]: unknown };
+  transformOrigin: { x: { unit: string; value: number }; y: { unit: string; value: number } };
   fillStyleId: string;
   effectStyleId: string;
   textStyleId: string;
@@ -198,6 +202,8 @@ function sceneNode(type: string): MockSceneNode {
     counterAxisSizingMode: "AUTO",
     layoutWrap: "NO_WRAP",
     clipsContent: false,
+    transform3d: { type: "NONE" },
+    transformOrigin: { x: { unit: "PERCENT", value: 50 }, y: { unit: "PERCENT", value: 50 } },
     fillStyleId: "",
     effectStyleId: "",
     textStyleId: "",
@@ -304,6 +310,7 @@ pages.push(currentPage);
 byId.set(currentPage.id, currentPage);
 
 const figmaMock = {
+  editorType: "figjam",
   root: {
     name: "Site",
     get children(): MockPage[] {
@@ -337,6 +344,41 @@ const figmaMock = {
   createComponentFromNode: (node: MockSceneNode): MockSceneNode => {
     node.type = "COMPONENT";
     return node;
+  },
+  createConnector: (): Record<string, unknown> => {
+    const connector: Record<string, unknown> = {
+      id: `conn:${connectorSeq++}`,
+      type: "CONNECTOR",
+      name: "Connector",
+      connectorStart: null,
+      connectorEnd: null,
+      connectorLineType: "ELBOWED",
+      strokeWeight: 1,
+      strokes: [],
+      remove: (): void => {
+        byId.delete(connector["id"] as string);
+      }
+    };
+    byId.set(connector["id"] as string, connector);
+    return connector;
+  },
+  importComponentByKeyAsync: async (key: string): Promise<Record<string, unknown>> => ({
+    id: `C:${key}`,
+    name: `Component ${key}`,
+    key
+  }),
+  importStyleByKeyAsync: async (key: string): Promise<Record<string, unknown>> => ({
+    id: `S:${key}`,
+    name: `Style ${key}`,
+    key
+  }),
+  teamLibrary: {
+    getAvailableLibraryVariableCollectionsAsync: async (): Promise<Array<Record<string, unknown>>> => [
+      { key: "LC:1", name: "Palette", libraryName: "Team" }
+    ],
+    getVariablesInLibraryCollectionAsync: async (): Promise<Array<Record<string, unknown>>> => [
+      { key: "V:1", name: "brand", resolvedType: "COLOR" }
+    ]
   },
   combineAsVariants: (nodes: MockSceneNode[]): MockSceneNode => {
     const set = sceneNode("COMPONENT_SET");
@@ -378,6 +420,11 @@ const figmaMock = {
   getLocalEffectStylesAsync: async (): Promise<MockStyle[]> => mockStyles.filter((s) => s.type === "EFFECT"),
   getStyleByIdAsync: async (id: string): Promise<MockStyle | null> => mockStyles.find((s) => s.id === id) ?? null,
   variables: {
+    importVariableByKeyAsync: async (key: string): Promise<Record<string, unknown>> => ({
+      id: `V:${key}`,
+      name: `Variable ${key}`,
+      key
+    }),
     getLocalVariableCollectionsAsync: async (): Promise<MockCollection[]> => mockCollections,
     getLocalVariablesAsync: async (): Promise<MockVariable[]> => mockVariables,
     getVariableByIdAsync: async (id: string): Promise<MockVariable | null> =>
@@ -1159,6 +1206,82 @@ describe("code.ts rpc", () => {
 
     const playhead = rpcResponseSchema.parse(await rpc("manageMotion", { action: "playhead" }));
     if (playhead.ok) expect((playhead.result as { playheadPosition: number }).playheadPosition).toBe(1.5);
+  });
+
+  it("updates 3D transforms and creates FigJam connectors", async () => {
+    const created = rpcResponseSchema.parse(
+      await rpc("applyEdit", { ops: [{ op: "create", kind: "FRAME", x: 0, y: 0, width: 100, height: 100 }] })
+    );
+    if (!created.ok) throw new Error("expected ok");
+    const nodeId = applyEditResultSchema.parse(created.result).createdIds[0];
+    if (nodeId === undefined) throw new Error("no created id");
+
+    const updated = rpcResponseSchema.parse(
+      await rpc("applyEdit", {
+        ops: [
+          {
+            op: "update",
+            nodeId,
+            transform3d: { type: "FIXED_ORDER", translateZ: 20, rotateX: 0, rotateY: 30, rotateZ: 0 },
+            transformOrigin: { x: { unit: "PIXELS", value: 10 }, y: { unit: "PERCENT", value: 50 } }
+          }
+        ]
+      })
+    );
+    expect(updated.ok).toBe(true);
+    const node = byId.get(nodeId) as MockSceneNode;
+    expect(node.transform3d["rotateY"]).toBe(30);
+    expect(node.transformOrigin.x).toEqual({ unit: "PIXELS", value: 10 });
+
+    const connectorResponse = rpcResponseSchema.parse(
+      await rpc("applyEdit", {
+        ops: [
+          {
+            op: "connector",
+            start: { endpointNodeId: nodeId, magnet: "AUTO" },
+            end: { position: { x: 300, y: 300 } },
+            lineType: "STRAIGHT",
+            strokes: [{ color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 1 }]
+          }
+        ]
+      })
+    );
+    expect(connectorResponse.ok).toBe(true);
+    if (connectorResponse.ok) {
+      const connectorId = applyEditResultSchema.parse(connectorResponse.result).createdIds[0];
+      const connector = byId.get(connectorId ?? "") as Record<string, unknown>;
+      expect(connector["type"]).toBe("CONNECTOR");
+      expect(connector["connectorLineType"]).toBe("STRAIGHT");
+      expect(connector["connectorStart"]).toEqual({ endpointNodeId: nodeId, magnet: "AUTO" });
+      expect(connector["connectorEnd"]).toEqual({ position: { x: 300, y: 300 } });
+    }
+  });
+
+  it("lists library variables and imports components, styles, and variables", async () => {
+    const collections = rpcResponseSchema.parse(await rpc("manageLibrary", { action: "listCollections" }));
+    expect(collections.ok).toBe(true);
+    if (collections.ok) {
+      expect((collections.result as { collections: Array<{ key: string }> }).collections[0]?.key).toBe("LC:1");
+    }
+
+    const variables = rpcResponseSchema.parse(
+      await rpc("manageLibrary", { action: "listVariables", collectionKey: "LC:1" })
+    );
+    if (variables.ok) {
+      expect((variables.result as { variables: Array<{ name: string }> }).variables[0]?.name).toBe("brand");
+    }
+
+    for (const [kind, expectedId] of [
+      ["COMPONENT", "C:key1"],
+      ["STYLE", "S:key2"],
+      ["VARIABLE", "V:key3"]
+    ] as const) {
+      const imported = rpcResponseSchema.parse(await rpc("manageLibrary", { action: "import", kind, key: expectedId.slice(2) }));
+      expect(imported.ok).toBe(true);
+      if (imported.ok) {
+        expect((imported.result as { imported: { id: string } }).imported.id).toBe(expectedId);
+      }
+    }
   });
 
   it("rejects a tree too large for one frame instead of killing the socket", async () => {

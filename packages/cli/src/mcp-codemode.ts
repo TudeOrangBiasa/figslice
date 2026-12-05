@@ -42,6 +42,7 @@ const INSPECT_SDK = {
     exportNode: "(nodeId, format: 'SVG'|'PNG'|'PDF', scale?: 1|2) => { bytes, mime, sha256 }",
     managePrototype: "(params: { action: 'getReactions'|'setReactions'|'getFlowStartingPoints'|'setFlowStartingPoints', ... }) => { reactions?, points?, nodeId? }",
     manageMotion: "(params: { action: 'listStyles'|'applyStyle'|'removeStyle'|'playhead', ... }) => { styles?, appliedStyleId?, playheadPosition? }",
+    manageLibrary: "(params: { action: 'listCollections'|'listVariables'|'import', ... }) => { collections?, variables?, imported? }",
     verify: "(opts: { specDir, url?, html?, selector?, threshold?, tokenTables?, artifacts }) => { report, heatmap, crops, implPng }",
     ensureChromium: "() => Promise<string>",
     figwright: {

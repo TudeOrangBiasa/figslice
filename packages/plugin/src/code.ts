@@ -1,9 +1,11 @@
 import type {
   ApplyEditResult,
   AssetRole,
+  ConnectorEndpointInput,
   EditOp,
   ManageAnnotationsParams,
   ManageComponentsParams,
+  ManageLibraryParams,
   ManageMotionParams,
   ManagePrototypeParams,
   ManageStylesParams,
@@ -40,7 +42,8 @@ type UiRequest = {
     | "searchNodes"
     | "getImageFill"
     | "managePrototype"
-    | "manageMotion";
+    | "manageMotion"
+    | "manageLibrary";
   params: Record<string, unknown>;
 };
 
@@ -386,6 +389,15 @@ async function updateNode(op: Extract<EditOp, { op: "update" }>): Promise<string
   }
   if (op.layoutWrap !== undefined && "layoutWrap" in node) node.layoutWrap = op.layoutWrap;
 
+  if (op.transform3d !== undefined) {
+    if (!("transform3d" in node)) throw new Error(`Node ${op.nodeId} cannot take a 3D transform.`);
+    node.transform3d = op.transform3d as Transform3d;
+  }
+  if (op.transformOrigin !== undefined) {
+    if (!("transformOrigin" in node)) throw new Error(`Node ${op.nodeId} has no 3D transform origin.`);
+    node.transformOrigin = op.transformOrigin as TransformOrigin;
+  }
+
   if ((op.width !== undefined || op.height !== undefined) && node.resize !== undefined) {
     const width = op.width ?? node.width;
     const height = op.height ?? node.height;
@@ -393,6 +405,30 @@ async function updateNode(op: Extract<EditOp, { op: "update" }>): Promise<string
     node.resize(width, height);
   }
   return node.id;
+}
+
+function toFigmaEndpoint(endpoint: ConnectorEndpointInput): ConnectorEndpoint {
+  if (endpoint.position !== undefined) {
+    return endpoint.endpointNodeId === undefined
+      ? { position: endpoint.position }
+      : { position: endpoint.position, endpointNodeId: endpoint.endpointNodeId };
+  }
+  if (endpoint.endpointNodeId === undefined) throw new Error("A connector endpoint needs a node or a position.");
+  return { endpointNodeId: endpoint.endpointNodeId, magnet: endpoint.magnet ?? "AUTO" };
+}
+
+async function createConnector(op: Extract<EditOp, { op: "connector" }>): Promise<string> {
+  if (figma.editorType !== "figjam") {
+    throw new Error("Connectors live in FigJam files; this file is not FigJam.");
+  }
+  const connector = figma.createConnector();
+  if (op.name !== undefined) connector.name = op.name;
+  connector.connectorStart = toFigmaEndpoint(op.start);
+  connector.connectorEnd = toFigmaEndpoint(op.end);
+  if (op.lineType !== undefined) connector.connectorLineType = op.lineType;
+  if (op.strokeWeight !== undefined) connector.strokeWeight = op.strokeWeight;
+  if (op.strokes !== undefined) connector.strokes = toFigmaPaints(op.strokes);
+  return connector.id;
 }
 
 async function applyEditOps(ops: readonly EditOp[]): Promise<ApplyEditResult> {
@@ -414,6 +450,10 @@ async function applyEditOps(ops: readonly EditOp[]): Promise<ApplyEditResult> {
           node.remove?.();
           result.deletedIds.push(node.id);
         }
+        continue;
+      }
+      if (op.op === "connector") {
+        result.createdIds.push(await createConnector(op));
         continue;
       }
       if (op.op === "move") {
@@ -1216,6 +1256,50 @@ figma.ui.onmessage = async (msg: UiRequest) => {
             sha256: sha256Hex(bytes)
           }
         });
+        break;
+      }
+      case "manageLibrary": {
+        const params = msg.params as unknown as ManageLibraryParams;
+        if (params.action === "listCollections") {
+          const collections = await figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync();
+          reply({
+            ok: true,
+            result: {
+              collections: collections.map((collection) => ({
+                key: collection.key,
+                name: collection.name,
+                libraryName: collection.libraryName
+              }))
+            }
+          });
+          break;
+        }
+        if (params.action === "listVariables") {
+          const variables = await figma.teamLibrary.getVariablesInLibraryCollectionAsync(params.collectionKey);
+          reply({
+            ok: true,
+            result: {
+              variables: variables.map((variable) => ({
+                key: variable.key,
+                name: variable.name,
+                resolvedType: variable.resolvedType
+              }))
+            }
+          });
+          break;
+        }
+        if (params.kind === "COMPONENT") {
+          const component = await figma.importComponentByKeyAsync(params.key);
+          reply({ ok: true, result: { imported: { kind: "COMPONENT", id: component.id, name: component.name } } });
+          break;
+        }
+        if (params.kind === "STYLE") {
+          const style = await figma.importStyleByKeyAsync(params.key);
+          reply({ ok: true, result: { imported: { kind: "STYLE", id: style.id, name: style.name } } });
+          break;
+        }
+        const variable = await figma.variables.importVariableByKeyAsync(params.key);
+        reply({ ok: true, result: { imported: { kind: "VARIABLE", id: variable.id, name: variable.name } } });
         break;
       }
       case "managePrototype": {

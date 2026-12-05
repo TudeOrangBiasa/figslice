@@ -14,6 +14,7 @@ import {
   getImageFillResultSchema,
   manageAnnotationsResultSchema,
   manageComponentsResultSchema,
+  manageLibraryResultSchema,
   manageMotionResultSchema,
   managePrototypeResultSchema,
   manageStylesResultSchema,
@@ -35,6 +36,8 @@ import {
   type ManageAnnotationsParams,
   type ManageAnnotationsResult,
   type ManageComponentsParams,
+  type ManageLibraryParams,
+  type ManageLibraryResult,
   type ManageMotionParams,
   type ManageMotionResult,
   type ManagePrototypeParams,
@@ -88,6 +91,7 @@ export type FigSlice = {
   manageComponents(params: ManageComponentsParams): Promise<ManageComponentsResult>;
   manageAnnotations(params: ManageAnnotationsParams): Promise<ManageAnnotationsResult>;
   managePrototype(params: ManagePrototypeParams): Promise<ManagePrototypeResult>;
+  manageLibrary(params: ManageLibraryParams): Promise<ManageLibraryResult>;
   manageMotion(params: ManageMotionParams): Promise<ManageMotionResult>;
   searchNodes(params: SearchNodesParams): Promise<SearchNodesResult>;
   getImageFill(nodeId: string, target?: "fills" | "strokes", index?: number): Promise<{ imageHash: string; mime: string; bytes: Buffer; sha256: string }>;
@@ -182,6 +186,7 @@ export async function createFigSlice(options: FigSliceOptions = {}): Promise<Fig
       call("manageAnnotations", { ...params }, (raw) => manageAnnotationsResultSchema.parse(raw)),
     managePrototype: (params) =>
       call("managePrototype", { ...params }, (raw) => managePrototypeResultSchema.parse(raw)),
+    manageLibrary: (params) => call("manageLibrary", { ...params }, (raw) => manageLibraryResultSchema.parse(raw)),
     manageMotion: (params) => call("manageMotion", { ...params }, (raw) => manageMotionResultSchema.parse(raw)),
     searchNodes: (params) => call("searchNodes", { ...params }, (raw) => searchNodesResultSchema.parse(raw)),
     getImageFill: async (nodeId, target, index) => {

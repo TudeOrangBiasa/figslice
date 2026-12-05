@@ -18,6 +18,7 @@ import {
   getImageFillResultSchema,
   manageAnnotationsResultSchema,
   manageComponentsResultSchema,
+  manageLibraryResultSchema,
   manageMotionResultSchema,
   managePrototypeResultSchema,
   manageStylesResultSchema,
@@ -209,7 +210,27 @@ describe("rpc schemas", () => {
       { method: "manageMotion", params: { action: "listStyles" } },
       { method: "manageMotion", params: { action: "applyStyle", nodeId: "1:1", styleId: "AS:1", duration: 0.4 } },
       { method: "manageMotion", params: { action: "removeStyle", nodeId: "1:1", appliedStyleId: "AS:1:applied" } },
-      { method: "manageMotion", params: { action: "playhead" } }
+      { method: "manageMotion", params: { action: "playhead" } },
+      { method: "manageLibrary", params: { action: "listCollections" } },
+      { method: "manageLibrary", params: { action: "listVariables", collectionKey: "LC:1" } },
+      { method: "manageLibrary", params: { action: "import", kind: "COMPONENT", key: "abc" } },
+      {
+        method: "applyEdit",
+        params: {
+          ops: [
+            {
+              op: "update",
+              nodeId: "1:1",
+              transform3d: { type: "FIXED_ORDER", translateZ: 20, rotateX: 0, rotateY: 30, rotateZ: 0 }
+            },
+            {
+              op: "connector",
+              start: { endpointNodeId: "1:1", magnet: "AUTO" },
+              end: { position: { x: 10, y: 10 } }
+            }
+          ]
+        }
+      }
     ];
     for (const c of cases) {
       expect(rpcRequestSchema.safeParse({ reqId: REQ_ID, ...c }).success).toBe(true);
@@ -412,6 +433,13 @@ describe("page and image results", () => {
         styles: [{ styleId: "AS:1", name: "Fade", props: {} }],
         appliedStyleId: "AS:1:applied",
         playheadPosition: 1.5
+      }).success
+    ).toBe(true);
+    expect(
+      manageLibraryResultSchema.safeParse({
+        collections: [{ key: "LC:1", name: "Palette", libraryName: "Team" }],
+        variables: [{ key: "V:1", name: "brand", resolvedType: "COLOR" }],
+        imported: { kind: "COMPONENT", id: "C:1", name: "Button" }
       }).success
     ).toBe(true);
     expect(
